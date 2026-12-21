@@ -1,3 +1,8 @@
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom'
+import { AccountPage } from './auth/AccountPage'
+import { AuthPage } from './auth/AuthPage'
+import { AuthProvider } from './auth/AuthProvider'
+import { RequireAuth } from './auth/RequireAuth'
 import './App.css'
 
 function ArrowIcon() {
@@ -23,7 +28,7 @@ function BrandMark() {
   )
 }
 
-function App() {
+function LandingPage() {
   return (
     <div className="min-h-screen overflow-hidden bg-ink-950 text-white">
       <header className="relative z-10 mx-auto flex w-full max-w-7xl items-center justify-between px-6 py-6 sm:px-10 lg:px-12">
@@ -38,12 +43,12 @@ function App() {
           <a className="transition hover:text-white" href="#features">Features</a>
           <a className="transition hover:text-white" href="#about">Our game</a>
         </nav>
-        <a
-          href="#experience"
+        <Link
+          to="/login"
           className="inline-flex items-center gap-2 rounded-full border border-white/15 px-4 py-2.5 text-xs font-semibold tracking-wide text-white transition hover:border-lime-300/60 hover:text-lime-200 sm:px-5 sm:text-sm"
         >
           Enter the game <ArrowIcon />
-        </a>
+        </Link>
       </header>
 
       <main id="home">
@@ -63,12 +68,12 @@ function App() {
               and the next ball that changes everything.
             </p>
             <div className="mt-9 flex flex-wrap items-center gap-4">
-              <a
-                href="#experience"
+              <Link
+                to="/signup"
                 className="inline-flex items-center gap-3 rounded-full bg-lime-300 px-6 py-3.5 text-sm font-bold text-ink-950 transition hover:bg-lime-200"
               >
                 Discover Krikbuzz <ArrowIcon />
-              </a>
+              </Link>
               <a
                 href="#features"
                 className="px-3 py-3 text-sm font-medium text-white/60 transition hover:text-white"
@@ -294,6 +299,24 @@ function ExperienceCard({
       </div>
       <span className="card-glow absolute -bottom-28 -right-20 size-64 rounded-full bg-lime-300/[0.06] blur-3xl transition group-hover:bg-lime-300/[0.1]" />
     </article>
+  )
+}
+
+function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <Routes>
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/login" element={<AuthPage mode="login" />} />
+          <Route path="/signup" element={<AuthPage mode="signup" />} />
+          <Route element={<RequireAuth />}>
+            <Route path="/account" element={<AccountPage />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </AuthProvider>
+    </BrowserRouter>
   )
 }
 

@@ -1,0 +1,5 @@
+process.env.NODE_ENV = 'test'
+process.env.PORT = '3000'
+process.env.MONGODB_URI = 'mongodb://127.0.0.1:27017/krikbuzz_auth_test'
+process.env.JWT_SECRET = 'test-only-secret-with-at-least-32-characters'
+process.env.ADMIN_PROVISIONING_ENABLED = 'false'

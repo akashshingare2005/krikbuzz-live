@@ -21,6 +21,9 @@ export const errorHandler: ErrorRequestHandler = (
     return
   }
 
-  console.error(error)
+  console.error(
+    'Unhandled request error',
+    error instanceof Error ? error.name : 'UnknownError',
+  )
   response.status(500).json({ error: 'Internal server error' })
 }

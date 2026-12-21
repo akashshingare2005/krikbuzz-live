@@ -1,12 +1,30 @@
 import 'dotenv/config'
+import { z } from 'zod'
 
-const port = Number(process.env.PORT ?? 3000)
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
+  MONGODB_URI: z.string().min(1),
+  JWT_SECRET: z.string().min(32).refine((value) => new Set(value).size >= 16),
+  ADMIN_PROVISIONING_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+})
 
-if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-  throw new Error('PORT must be an integer between 1 and 65535.')
+const parsedEnv = envSchema.safeParse(process.env)
+
+if (!parsedEnv.success) {
+  const invalidVariables = parsedEnv.error.issues
+    .map((issue) => issue.path.join('.'))
+    .join(', ')
+  throw new Error(`Invalid environment configuration: ${invalidVariables}`)
 }
 
 export const env = {
-  nodeEnv: process.env.NODE_ENV ?? 'development',
-  port,
+  nodeEnv: parsedEnv.data.NODE_ENV,
+  port: parsedEnv.data.PORT,
+  mongoUri: parsedEnv.data.MONGODB_URI,
+  jwtSecret: parsedEnv.data.JWT_SECRET,
+  adminProvisioningEnabled: parsedEnv.data.ADMIN_PROVISIONING_ENABLED,
 }
