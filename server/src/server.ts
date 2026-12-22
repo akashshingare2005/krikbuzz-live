@@ -39,7 +39,16 @@ process.once('SIGTERM', () => void shutdown('SIGTERM'))
 
 try {
   await connectDatabase()
-  const simulator = await startSimulator((ball) => webSocketHub.publishBall(ball))
+  const simulator = await startSimulator((delivery) => {
+    webSocketHub.publishBall(delivery.ball)
+    if (delivery.scoring) {
+      webSocketHub.publishLeaderboard(
+        delivery.ball.matchId,
+        delivery.scoring.innings,
+        delivery.scoring.over,
+      )
+    }
+  })
   stopSimulator = simulator.stop
 
   await new Promise<void>((resolve, reject) => {

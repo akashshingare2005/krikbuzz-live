@@ -9,9 +9,14 @@ import {
   type RealtimeStore,
   type WebSocketHub,
 } from '../websocket/live-websocket.js'
+import { publishApprovedChatMessage } from '../services/chat-events.js'
 
 interface TestMessage extends Omit<Partial<BallRecord>, 'timestamp'> {
   type: string
+  id?: string
+  matchId?: string
+  text?: string
+  user?: { id: string; name: string }
   boundary?: number
   receivedAt?: number
   timestamp?: Date | string
@@ -46,7 +51,7 @@ function makeBall(seq: number): BallRecord {
 
 function memoryStore(balls: BallRecord[]): RealtimeStore {
   return {
-    exists: async (matchId) => matchId === 'demo',
+    exists: async (matchId) => matchId === 'demo' || matchId === 'other',
     latestSequence: async () => balls.at(-1)?.seq ?? 0,
     ballsAfter: async (matchId, since, through, limit) =>
       balls
@@ -73,8 +78,14 @@ async function createHub(store: RealtimeStore) {
   }
 }
 
-async function connect(url: string, since: number): Promise<TestClient> {
-  const socket = new WebSocket(`${url}?matchId=demo&since=${since}`)
+async function connect(
+  url: string,
+  since: number,
+  matchId = 'demo',
+): Promise<TestClient> {
+  const socket = new WebSocket(
+    `${url}?matchId=${encodeURIComponent(matchId)}&since=${since}`,
+  )
   const messages: TestMessage[] = []
   const waiters: Array<{
     predicate: (message: TestMessage) => boolean
@@ -160,6 +171,63 @@ describe('native WebSocket live feed', () => {
     expect(Date.now() - startedAt).toBeLessThan(1_000)
     expect(first.messages.filter((message) => message.type === 'ball')).toHaveLength(1)
     expect(second.messages.filter((message) => message.type === 'ball')).toHaveLength(1)
+  })
+
+  it('sends leaderboard refresh events without changing ball messages', async () => {
+    const { hub, url } = await createHub(memoryStore([]))
+    const client = await connect(url, 0)
+    await client.waitFor((message) => message.type === 'ready')
+
+    hub.publishLeaderboard('demo', 1, 0)
+    const message = await client.waitFor(
+      (entry) => entry.type === 'leaderboard',
+    )
+    expect(message).toMatchObject({
+      type: 'leaderboard',
+      matchId: 'demo',
+      innings: 1,
+      over: 0,
+    })
+  })
+
+  it('broadcasts approved chat once to subscribers of only its match', async () => {
+    const { url } = await createHub(memoryStore([]))
+    const first = await connect(url, 0)
+    const second = await connect(url, 0)
+    const otherMatch = await connect(url, 0, 'other')
+    await Promise.all([
+      first.waitFor((message) => message.type === 'ready'),
+      second.waitFor((message) => message.type === 'ready'),
+      otherMatch.waitFor((message) => message.type === 'ready'),
+    ])
+
+    const message = {
+      id: 'chat-message-1',
+      matchId: 'demo',
+      user: { id: 'user-1', name: 'Akash' },
+      text: 'Great shot!',
+      timestamp: new Date('2026-12-23T00:00:00.000Z'),
+    }
+    publishApprovedChatMessage(message)
+    publishApprovedChatMessage(message)
+    await Promise.all([
+      first.waitFor((entry) => entry.type === 'chat'),
+      second.waitFor((entry) => entry.type === 'chat'),
+    ])
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    for (const client of [first, second]) {
+      const received = client.messages.filter((entry) => entry.type === 'chat')
+      expect(received).toHaveLength(1)
+      expect(received[0]).toMatchObject({
+        type: 'chat',
+        id: 'chat-message-1',
+        matchId: 'demo',
+        user: { id: 'user-1', name: 'Akash' },
+        text: 'Great shot!',
+      })
+    }
+    expect(otherMatch.messages.filter((entry) => entry.type === 'chat')).toHaveLength(0)
   })
 
   it('buffers live events during replay, then flushes without duplication', async () => {

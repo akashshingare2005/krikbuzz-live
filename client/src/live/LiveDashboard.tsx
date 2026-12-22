@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { ChatPanel } from './ChatPanel'
+import { PredictionsPanel } from './PredictionsPanel'
 import {
   createMatchSocketUrl,
   describeDelivery,
+  isChatMessage,
   fetchBalls,
   fetchMatches,
   formatBallLabel,
+  fetchLeaderboard,
   isLiveBall,
+  type LeaderboardEntry,
+  type ChatMessage,
   type InningsScore,
   type LiveBall,
   type MatchScoreboard,
@@ -21,6 +27,21 @@ function formatOvers(legalBalls: number): string {
 
 function currentRunRate(runs: number, legalBalls: number): number {
   return legalBalls === 0 ? 0 : Number(((runs * 6) / legalBalls).toFixed(2))
+}
+
+function mergeChatMessages(
+  current: ChatMessage[],
+  incoming: ChatMessage[],
+): ChatMessage[] {
+  const unique = new Map(current.map((message) => [message.id, message]))
+  for (const message of incoming) unique.set(message.id, message)
+  return [...unique.values()]
+    .sort(
+      (left, right) =>
+        left.timestamp.localeCompare(right.timestamp) ||
+        left.id.localeCompare(right.id),
+    )
+    .slice(-200)
 }
 
 function addBallToMatch(match: MatchScoreboard, ball: LiveBall): MatchScoreboard {
@@ -132,11 +153,22 @@ function MatchDashboard() {
   const [error, setError] = useState('')
   const [connection, setConnection] = useState<ConnectionState>('connecting')
   const [lastBallSeq, setLastBallSeq] = useState(0)
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([])
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([])
   const matchRef = useRef<MatchScoreboard | null>(null)
   const lastSeqRef = useRef(0)
   const pendingRef = useRef(new Map<number, LiveBall>())
   const recoveringRef = useRef(false)
   const socketHandlerRef = useRef<(ball: LiveBall) => void>(() => undefined)
+  const leaderboardRefreshRef = useRef<() => void>(() => undefined)
+  const chatHandlerRef = useRef<(message: ChatMessage) => void>(() => undefined)
+
+  const appendChatMessages = useCallback((messages: ChatMessage[]) => {
+    setChatMessages((current) => mergeChatMessages(current, messages))
+  }, [])
+  const setLeaderboardRefresh = useCallback((refresh: () => void) => {
+    leaderboardRefreshRef.current = refresh
+  }, [])
 
   const commitMatch = useCallback((next: MatchScoreboard) => {
     matchRef.current = next
@@ -220,6 +252,10 @@ function MatchDashboard() {
   }, [receiveBall])
 
   useEffect(() => {
+    chatHandlerRef.current = (message) => appendChatMessages([message])
+  }, [appendChatMessages])
+
+  useEffect(() => {
     let active = true
     void fetchMatches()
       .then((matches) => {
@@ -233,6 +269,9 @@ function MatchDashboard() {
         setLastBallSeq(demoMatch.lastSeq)
         commitMatch(demoMatch)
         setError('')
+        void fetchLeaderboard(demoMatch.matchId)
+          .then(setLeaderboard)
+          .catch(() => undefined)
       })
       .catch((loadError: unknown) => {
         if (active) {
@@ -279,6 +318,14 @@ function MatchDashboard() {
         if (payload.type === 'ready') {
           retryCount = 0
           setConnection('live')
+        } else if (payload.type === 'leaderboard') {
+          leaderboardRefreshRef.current()
+        } else if (
+          payload.type === 'chat' &&
+          isChatMessage(payload) &&
+          payload.matchId === activeMatchId
+        ) {
+          chatHandlerRef.current(payload)
         } else if (
           payload.type === 'ball' &&
           isLiveBall(payload)
@@ -535,6 +582,18 @@ function MatchDashboard() {
                 )}
               </div>
             </section>
+            <PredictionsPanel
+              leaderboard={leaderboard}
+              match={match}
+              onLeaderboardRefreshRequest={setLeaderboardRefresh}
+              onLeaderboardUpdate={setLeaderboard}
+            />
+            <ChatPanel
+              connection={connection}
+              matchId={match.matchId}
+              messages={chatMessages}
+              onMessagesReceived={appendChatMessages}
+            />
           </aside>
         </div>
       </div>

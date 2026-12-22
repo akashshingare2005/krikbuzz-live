@@ -6,6 +6,10 @@ import {
   initializeDemoMatch,
   persistNextDelivery,
 } from '../services/simulator-store.js'
+import {
+  scoreCompletedOver,
+  voidUnfinishedInningsPredictions,
+} from '../services/prediction.service.js'
 
 vi.mock('mongoose', () => ({
   default: { startSession: vi.fn() },
@@ -20,6 +24,11 @@ vi.mock('../models/match.model.js', () => ({
     findById: vi.fn(),
     updateOne: vi.fn(),
   },
+}))
+
+vi.mock('../services/prediction.service.js', () => ({
+  scoreCompletedOver: vi.fn(async () => null),
+  voidUnfinishedInningsPredictions: vi.fn(async () => 0),
 }))
 
 function makeMatch(overrides: Partial<MatchRecord> = {}) {
@@ -37,6 +46,7 @@ function makeMatch(overrides: Partial<MatchRecord> = {}) {
     status: 'live',
     oversPerInnings: 20,
     nextSeq: 0,
+    predictionLockVersion: 0,
     simulatorLeaseOwner: 'owner-1',
     simulatorLeaseExpiresAt: new Date(Date.now() + 60_000),
     createdAt: new Date(),
@@ -108,8 +118,8 @@ describe('persistent simulator store', () => {
     const first = await persistNextDelivery('owner-1', () => 0.99)
     const second = await persistNextDelivery('owner-1', () => 0.99)
 
-    expect(first?.seq).toBe(41)
-    expect(second?.seq).toBe(42)
+    expect(first?.ball.seq).toBe(41)
+    expect(second?.ball.seq).toBe(42)
     expect(Ball.create).toHaveBeenCalledTimes(2)
     expect(match.save).toHaveBeenCalledTimes(2)
     expect(match.nextSeq).toBe(42)
@@ -130,5 +140,44 @@ describe('persistent simulator store', () => {
     expect(result).toBeNull()
     expect(Ball.create).not.toHaveBeenCalled()
     expect(match.save).not.toHaveBeenCalled()
+  })
+
+  it('voids uncompleted-innings predictions and initializes the next innings', async () => {
+    const match = makeMatch({
+      innings: [
+        { number: 1, battingTeamIndex: 0, runs: 40, wickets: 9, legalBalls: 35 },
+      ],
+      currentInnings: 1,
+      oversPerInnings: 20,
+    })
+    mockFindById(match)
+    const session = {
+      withTransaction: vi.fn(async (callback: () => Promise<void>) => callback()),
+      endSession: vi.fn().mockResolvedValue(undefined),
+    }
+    vi.mocked(mongoose.startSession).mockResolvedValue(session as never)
+    vi.mocked(Ball.create).mockResolvedValue([] as never)
+    vi.mocked(scoreCompletedOver).mockResolvedValue(null)
+    vi.mocked(voidUnfinishedInningsPredictions).mockResolvedValue(2)
+    const randomValues = [0, 0]
+    const random = () => randomValues.shift() ?? 0
+
+    const result = await persistNextDelivery('owner-1', random)
+
+    expect(result?.ball.wicket).toBe(true)
+    expect(result?.ball.legalDelivery).toBe(true)
+    expect(voidUnfinishedInningsPredictions).toHaveBeenCalledWith(
+      'demo',
+      1,
+      session,
+    )
+    expect(match.currentInnings).toBe(2)
+    expect(match.innings[1]).toMatchObject({
+      number: 2,
+      battingTeamIndex: 1,
+      runs: 0,
+      wickets: 0,
+      legalBalls: 0,
+    })
   })
 })

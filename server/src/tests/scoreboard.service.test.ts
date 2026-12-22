@@ -25,6 +25,7 @@ function makeMatch(): MatchRecord {
     status: 'live',
     oversPerInnings: 20,
     nextSeq: 3,
+    predictionLockVersion: 0,
     simulatorLeaseOwner: null,
     simulatorLeaseExpiresAt: null,
     createdAt: new Date(),

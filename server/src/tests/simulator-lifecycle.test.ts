@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BallRecord } from '../models/ball.model.js'
+import type { PersistedDelivery } from '../services/simulator-store.js'
 import {
   LiveSimulator,
   startSimulator,
@@ -42,10 +43,10 @@ describe('simulator lifecycle', () => {
       release: vi.fn(async () => {
         calls.push('release')
       }),
-      persist: vi.fn(async () => {
+      persist: vi.fn(async (): Promise<PersistedDelivery> => {
         calls.push('persist')
         sequence += 1
-        return makeBall(sequence)
+        return { ball: makeBall(sequence), scoring: null }
       }),
     }
     const publish = vi.fn(() => calls.push('publish'))
@@ -79,7 +80,10 @@ describe('simulator lifecycle', () => {
       claim: vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false),
       renew: vi.fn(async () => false),
       release: vi.fn(async () => undefined),
-      persist: vi.fn(async () => makeBall(++sequence)),
+      persist: vi.fn(async (): Promise<PersistedDelivery> => ({
+        ball: makeBall(++sequence),
+        scoring: null,
+      })),
     }
     const publish = vi.fn()
     const simulator = new LiveSimulator(publish, {
@@ -111,7 +115,10 @@ describe('simulator lifecycle', () => {
       claim: vi.fn(() => claimPromise),
       renew: vi.fn(async () => true),
       release: vi.fn(async () => undefined),
-      persist: vi.fn(async () => makeBall(1)),
+      persist: vi.fn(async (): Promise<PersistedDelivery> => ({
+        ball: makeBall(1),
+        scoring: null,
+      })),
     }
     const simulator = new LiveSimulator(vi.fn(), { store })
     const starting = simulator.start()

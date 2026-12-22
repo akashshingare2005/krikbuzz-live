@@ -55,6 +55,58 @@ export interface MatchScoreboard {
   recentDeliveries: LiveBall[]
 }
 
+export type PredictionBucket = '0-5' | '6-10' | '11+'
+
+export interface MyPrediction {
+  id: string
+  innings: number
+  over: number
+  bucket: PredictionBucket
+  points: number
+  status: 'pending' | 'scored' | 'void'
+  actualRuns: number | null
+  createdAt: string
+}
+
+export interface PredictionState {
+  prediction: MyPrediction | null
+  locked: boolean
+  lockReason: string | null
+}
+
+export interface LeaderboardEntry {
+  rank: number
+  userId: string
+  name: string
+  points: number
+  predictions: number
+  scored: number
+  correct: number
+}
+
+export interface ChatMessage {
+  id: string
+  matchId: string
+  user: { id: string; name: string }
+  text: string
+  timestamp: string
+}
+
+export interface ChatHistoryPage {
+  messages: ChatMessage[]
+  nextCursor: string | null
+}
+
+export class LiveApiError extends Error {
+  readonly status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'LiveApiError'
+    this.status = status
+  }
+}
+
 export function isLiveBall(value: unknown): value is LiveBall {
   if (!value || typeof value !== 'object') return false
   const ball = value as Record<string, unknown>
@@ -81,11 +133,20 @@ export function isLiveBall(value: unknown): value is LiveBall {
   )
 }
 
-class LiveApiError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'LiveApiError'
-  }
+export function isChatMessage(value: unknown): value is ChatMessage & { type: 'chat' } {
+  if (!value || typeof value !== 'object') return false
+  const message = value as Record<string, unknown>
+  if (!message.user || typeof message.user !== 'object') return false
+  const user = message.user as Record<string, unknown>
+  return (
+    message.type === 'chat' &&
+    typeof message.id === 'string' &&
+    typeof message.matchId === 'string' &&
+    typeof message.text === 'string' &&
+    typeof message.timestamp === 'string' &&
+    typeof user.id === 'string' &&
+    typeof user.name === 'string'
+  )
 }
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
@@ -101,9 +162,10 @@ async function getJson<T>(path: string): Promise<T> {
       body && typeof body.error === 'string'
         ? body.error
         : `Request failed (${response.status})`,
+      response.status,
     )
   }
-  if (!body) throw new LiveApiError('The server returned an invalid response')
+  if (!body) throw new LiveApiError('The server returned an invalid response', response.status)
   return body
 }
 
@@ -125,6 +187,142 @@ export async function fetchBalls(
     `/matches/${encodeURIComponent(matchId)}/balls?${query.toString()}`,
   )
   return result.balls
+}
+
+export async function fetchPredictionState(
+  matchId: string,
+  innings: number,
+  over: number,
+  token: string,
+): Promise<PredictionState> {
+  const query = new URLSearchParams({
+    innings: String(innings),
+    over: String(over),
+  })
+  const response = await fetch(
+    `${API_BASE_URL}/api/matches/${encodeURIComponent(matchId)}/predictions/me?${query}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
+  const body = (await response.json().catch(() => null)) as
+    | (PredictionState & { error?: string })
+    | null
+  if (!response.ok || !body) {
+    throw new LiveApiError(
+      body?.error ?? `Request failed (${response.status})`,
+      response.status,
+    )
+  }
+  return body
+}
+
+export async function fetchMyPredictions(
+  matchId: string,
+  token: string,
+): Promise<MyPrediction[]> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/matches/${encodeURIComponent(matchId)}/predictions/mine`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
+  const body = (await response.json().catch(() => null)) as
+    | ({ predictions: MyPrediction[]; error?: string })
+    | null
+  if (!response.ok || !body) {
+    throw new LiveApiError(
+      body?.error ?? `Request failed (${response.status})`,
+      response.status,
+    )
+  }
+  return body.predictions
+}
+
+export async function submitPrediction(
+  matchId: string,
+  innings: number,
+  over: number,
+  bucket: PredictionBucket,
+  token: string,
+): Promise<MyPrediction> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/matches/${encodeURIComponent(matchId)}/predictions`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ innings, over, bucket }),
+    },
+  )
+  const body = (await response.json().catch(() => null)) as
+    | ({ prediction: MyPrediction; error?: string })
+    | null
+  if (!response.ok || !body) {
+    throw new LiveApiError(
+      body?.error ?? `Request failed (${response.status})`,
+      response.status,
+    )
+  }
+  return body.prediction
+}
+
+export async function fetchLeaderboard(
+  matchId: string,
+): Promise<LeaderboardEntry[]> {
+  const result = await getJson<{ leaderboard: LeaderboardEntry[] }>(
+    `/matches/${encodeURIComponent(matchId)}/leaderboard`,
+  )
+  return result.leaderboard
+}
+
+export async function fetchChatHistory(
+  matchId: string,
+  token: string,
+  before?: string,
+): Promise<ChatHistoryPage> {
+  const query = new URLSearchParams({ limit: '50' })
+  if (before) query.set('before', before)
+  const response = await fetch(
+    `${API_BASE_URL}/api/matches/${encodeURIComponent(matchId)}/chat?${query}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
+  const body = (await response.json().catch(() => null)) as
+    | (ChatHistoryPage & { error?: string })
+    | null
+  if (!response.ok || !body) {
+    throw new LiveApiError(
+      body?.error ?? `Request failed (${response.status})`,
+      response.status,
+    )
+  }
+  return body
+}
+
+export async function sendChatMessage(
+  matchId: string,
+  text: string,
+  token: string,
+): Promise<ChatMessage> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/matches/${encodeURIComponent(matchId)}/chat`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ text }),
+    },
+  )
+  const body = (await response.json().catch(() => null)) as
+    | ({ message: ChatMessage; error?: string })
+    | null
+  if (!response.ok || !body) {
+    throw new LiveApiError(
+      body?.error ?? `Request failed (${response.status})`,
+      response.status,
+    )
+  }
+  return body.message
 }
 
 export function createMatchSocketUrl(matchId: string, since: number): string {

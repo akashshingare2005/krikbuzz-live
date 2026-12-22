@@ -11,10 +11,13 @@ import {
   getLatestSequence,
   matchExists,
 } from '../services/simulator-store.js'
+import { subscribeToChatEvents } from '../services/chat-events.js'
+import type { ChatMessageView } from '../services/chat.service.js'
 import { matchIdSchema } from '../schemas/match.schemas.js'
 
 const REPLAY_PAGE_SIZE = 500
 const MAX_BUFFERED_EVENTS = 2_000
+const MAX_SEEN_CHAT_IDS = 2_000
 const MAX_SOCKET_BUFFER_BYTES = 1_048_576
 const HEARTBEAT_INTERVAL_MS = 30_000
 
@@ -35,12 +38,15 @@ interface Subscription {
   lastSentSeq: number
   replaying: boolean
   buffered: Map<number, BallRecord>
+  chatMessageIds: Set<string>
   isAlive: boolean
   closed: boolean
 }
 
 export interface WebSocketHub {
   publishBall(ball: BallRecord): void
+  publishLeaderboard(matchId: string, innings: number, over: number): void
+  publishChat(message: ChatMessageView): void
   close(): Promise<void>
 }
 
@@ -55,6 +61,17 @@ function rawDataToString(data: RawData): string {
   if (Array.isArray(data)) return Buffer.concat(data).toString('utf8')
   if (data instanceof ArrayBuffer) return Buffer.from(data).toString('utf8')
   return data.toString('utf8')
+}
+
+function toChatSocketMessage(message: ChatMessageView): Record<string, unknown> {
+  return {
+    type: 'chat',
+    id: message.id,
+    matchId: message.matchId,
+    user: message.user,
+    text: message.text,
+    timestamp: message.timestamp,
+  }
 }
 
 function rejectUpgrade(
@@ -171,6 +188,7 @@ export function createWebSocketHub(
       lastSentSeq: since,
       replaying: true,
       buffered: new Map(),
+      chatMessageIds: new Set(),
       isAlive: true,
       closed: false,
     }
@@ -278,6 +296,21 @@ export function createWebSocketHub(
     }
   }, HEARTBEAT_INTERVAL_MS)
   heartbeat.unref()
+  function broadcastChat(message: ChatMessageView): void {
+    const matchSubscriptions = subscriptions.get(message.matchId)
+    if (!matchSubscriptions) return
+
+    for (const subscription of matchSubscriptions) {
+      if (subscription.chatMessageIds.has(message.id)) continue
+      if (!sendJson(subscription, toChatSocketMessage(message))) continue
+      subscription.chatMessageIds.add(message.id)
+      if (subscription.chatMessageIds.size > MAX_SEEN_CHAT_IDS) {
+        const oldest = subscription.chatMessageIds.values().next().value
+        if (oldest) subscription.chatMessageIds.delete(oldest)
+      }
+    }
+  }
+  const unsubscribeChatEvents = subscribeToChatEvents(broadcastChat)
 
   return {
     publishBall(ball) {
@@ -299,9 +332,26 @@ export function createWebSocketHub(
         sendBall(subscription, ball)
       }
     },
+    publishLeaderboard(matchId, innings, over) {
+      const matchSubscriptions = subscriptions.get(matchId)
+      if (!matchSubscriptions) return
+
+      for (const subscription of matchSubscriptions) {
+        sendJson(subscription, {
+          type: 'leaderboard',
+          matchId,
+          innings,
+          over,
+        })
+      }
+    },
+    publishChat(message) {
+      broadcastChat(message)
+    },
     close() {
       clearInterval(heartbeat)
       server.off('upgrade', onUpgrade)
+      unsubscribeChatEvents()
       for (const matchSubscriptions of subscriptions.values()) {
         for (const subscription of matchSubscriptions) {
           subscription.socket.close(1001, 'Server shutting down')

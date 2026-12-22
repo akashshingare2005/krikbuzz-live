@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { env } from '../config/env.js'
-import type { BallRecord } from '../models/ball.model.js'
 import {
   claimSimulatorLease,
   initializeDemoMatch,
@@ -8,6 +7,7 @@ import {
   releaseSimulatorLease,
   renewSimulatorLease,
 } from '../services/simulator-store.js'
+import type { PersistedDelivery } from '../services/simulator-store.js'
 
 const DELIVERY_INTERVAL_MS = 3_000
 const LEASE_INTERVAL_MS = 5_000
@@ -18,12 +18,12 @@ export interface SimulatorStore {
   claim(owner: string, durationMs: number): Promise<boolean>
   renew(owner: string, durationMs: number): Promise<boolean>
   release(owner: string): Promise<void>
-  persist(owner: string, random: () => number): Promise<BallRecord | null>
+  persist(owner: string, random: () => number): Promise<PersistedDelivery | null>
 }
 
 export interface SimulatorOptions {
   store?: SimulatorStore
-  publish: (ball: BallRecord) => void
+  publish: (delivery: PersistedDelivery) => void
   random?: () => number
   deliveryIntervalMs?: number
   leaseIntervalMs?: number
@@ -56,7 +56,7 @@ export class LiveSimulator {
   private deliveryPromise: Promise<void> = Promise.resolve()
 
   constructor(
-    private readonly publish: (ball: BallRecord) => void,
+    private readonly publish: (delivery: PersistedDelivery) => void,
     options: Omit<SimulatorOptions, 'publish'> = {},
   ) {
     this.store = options.store ?? defaultStore
@@ -192,7 +192,7 @@ export class LiveSimulator {
 let activeSimulator: LiveSimulator | undefined
 
 export async function startSimulator(
-  publish: (ball: BallRecord) => void,
+  publish: (delivery: PersistedDelivery) => void,
 ): Promise<{ stop: () => Promise<void> }> {
   if (env.nodeEnv === 'test') {
     return { stop: async () => undefined }

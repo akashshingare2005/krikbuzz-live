@@ -24,6 +24,7 @@ export interface MatchRecord {
   status: MatchStatus
   oversPerInnings: number
   nextSeq: number
+  predictionLockVersion: number
   simulatorLeaseOwner: string | null
   simulatorLeaseExpiresAt: Date | null
   createdAt: Date
@@ -59,6 +60,7 @@ const matchSchema = new Schema<MatchRecord>(
     status: { type: String, enum: ['live', 'completed'], required: true },
     oversPerInnings: { type: Number, required: true, min: 1 },
     nextSeq: { type: Number, required: true, min: 0, default: 0 },
+    predictionLockVersion: { type: Number, required: true, min: 0, default: 0 },
     simulatorLeaseOwner: { type: String, default: null },
     simulatorLeaseExpiresAt: { type: Date, default: null },
   },

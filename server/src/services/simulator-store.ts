@@ -1,6 +1,11 @@
 import mongoose from 'mongoose'
 import { Ball, type BallRecord } from '../models/ball.model.js'
 import { Match, type InningsRecord, type MatchRecord } from '../models/match.model.js'
+import {
+  scoreCompletedOver,
+  voidUnfinishedInningsPredictions,
+  type ScoringResult,
+} from './prediction.service.js'
 import { DEMO_MATCH_ID } from './demo-match.js'
 import {
   generateDelivery,
@@ -21,8 +26,14 @@ const DEMO_MATCH: Omit<MatchRecord, 'createdAt' | 'updatedAt'> = {
   status: 'live',
   oversPerInnings: 20,
   nextSeq: 0,
+  predictionLockVersion: 0,
   simulatorLeaseOwner: null,
   simulatorLeaseExpiresAt: null,
+}
+
+export interface PersistedDelivery {
+  ball: BallRecord
+  scoring: ScoringResult | null
 }
 
 function isDuplicateKey(error: unknown): boolean {
@@ -124,9 +135,9 @@ function advanceInnings(match: MatchRecord, innings: InningsRecord): void {
 export async function persistNextDelivery(
   owner: string,
   random: () => number = Math.random,
-): Promise<BallRecord | null> {
+): Promise<PersistedDelivery | null> {
   const session = await mongoose.startSession()
-  let persisted: BallRecord | null = null
+  let persisted: PersistedDelivery | null = null
 
   try {
     await session.withTransaction(async () => {
@@ -166,9 +177,29 @@ export async function persistNextDelivery(
       innings.runs += ball.totalRuns
       innings.wickets += Number(ball.wicket)
       innings.legalBalls += Number(ball.legalDelivery)
+      const inningsEnded =
+        innings.wickets >= 10 ||
+        innings.legalBalls >= match.oversPerInnings * 6
+      const overCompleted =
+        ball.legalDelivery && innings.legalBalls % 6 === 0
+      const scoring = overCompleted
+        ? await scoreCompletedOver(
+            match._id,
+            ball.innings,
+            ball.over,
+            session,
+          )
+        : null
+      if (inningsEnded) {
+        await voidUnfinishedInningsPredictions(
+          match._id,
+          innings.number,
+          session,
+        )
+      }
       advanceInnings(match, innings)
       await match.save({ session })
-      persisted = ball
+      persisted = { ball, scoring }
     })
 
     return persisted
