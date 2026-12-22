@@ -1,0 +1,260 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { once } from 'node:events'
+import { WebSocket } from 'ws'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { BallRecord } from '../models/ball.model.js'
+import {
+  createWebSocketHub,
+  type RealtimeStore,
+  type WebSocketHub,
+} from '../websocket/live-websocket.js'
+
+interface TestMessage extends Omit<Partial<BallRecord>, 'timestamp'> {
+  type: string
+  boundary?: number
+  receivedAt?: number
+  timestamp?: Date | string
+}
+
+interface TestClient {
+  socket: WebSocket
+  messages: TestMessage[]
+  waitFor: (predicate: (message: TestMessage) => boolean) => Promise<TestMessage>
+}
+
+const servers: Array<{ server: ReturnType<typeof createServer>; hub: WebSocketHub }> = []
+const clients: TestClient[] = []
+
+function makeBall(seq: number): BallRecord {
+  return {
+    matchId: 'demo',
+    seq,
+    innings: 1,
+    over: 0,
+    ball: seq,
+    batsmanRuns: 1,
+    extras: 0,
+    extraTypes: [],
+    totalRuns: 1,
+    wicket: false,
+    wicketType: null,
+    legalDelivery: true,
+    timestamp: new Date(),
+  }
+}
+
+function memoryStore(balls: BallRecord[]): RealtimeStore {
+  return {
+    exists: async (matchId) => matchId === 'demo',
+    latestSequence: async () => balls.at(-1)?.seq ?? 0,
+    ballsAfter: async (matchId, since, through, limit) =>
+      balls
+        .filter(
+          (ball) =>
+            ball.matchId === matchId && ball.seq > since && ball.seq <= through,
+        )
+        .sort((left, right) => left.seq - right.seq)
+        .slice(0, limit),
+  }
+}
+
+async function createHub(store: RealtimeStore) {
+  const server = createServer()
+  const hub = createWebSocketHub(server, store)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address() as AddressInfo
+  const entry = { server, hub }
+  servers.push(entry)
+
+  return {
+    hub,
+    url: `ws://127.0.0.1:${address.port}/ws`,
+  }
+}
+
+async function connect(url: string, since: number): Promise<TestClient> {
+  const socket = new WebSocket(`${url}?matchId=demo&since=${since}`)
+  const messages: TestMessage[] = []
+  const waiters: Array<{
+    predicate: (message: TestMessage) => boolean
+    resolve: (message: TestMessage) => void
+  }> = []
+
+  socket.on('message', (raw) => {
+    const message = {
+      ...(JSON.parse(raw.toString()) as TestMessage),
+      receivedAt: Date.now(),
+    }
+    messages.push(message)
+    for (let index = waiters.length - 1; index >= 0; index -= 1) {
+      const waiter = waiters[index]!
+      if (waiter.predicate(message)) {
+        waiters.splice(index, 1)
+        waiter.resolve(message)
+      }
+    }
+  })
+  await once(socket, 'open')
+  const client: TestClient = {
+    socket,
+    messages,
+    waitFor(predicate) {
+      const existing = messages.find(predicate)
+      if (existing) return Promise.resolve(existing)
+      return new Promise((resolve) => waiters.push({ predicate, resolve }))
+    },
+  }
+  clients.push(client)
+  return client
+}
+
+afterEach(async () => {
+  for (const client of clients.splice(0)) {
+    if (client.socket.readyState < WebSocket.CLOSING) {
+      client.socket.close()
+      await once(client.socket, 'close')
+    }
+  }
+
+  for (const { hub, server } of servers.splice(0)) {
+    await hub.close()
+    if (server.listening) {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  }
+})
+
+describe('native WebSocket live feed', () => {
+  it('replays balls after the supplied sequence in ascending order', async () => {
+    const { url } = await createHub(memoryStore([makeBall(1), makeBall(2), makeBall(3)]))
+    const client = await connect(url, 1)
+
+    await client.waitFor((message) => message.type === 'ready')
+    expect(
+      client.messages
+        .filter((message) => message.type === 'ball')
+        .map((message) => message.seq),
+    ).toEqual([2, 3])
+  })
+
+  it('broadcasts each live ball to multiple clients once and in order', async () => {
+    const store = memoryStore([])
+    const { hub, url } = await createHub(store)
+    const first = await connect(url, 0)
+    const second = await connect(url, 0)
+    await Promise.all([
+      first.waitFor((message) => message.type === 'ready'),
+      second.waitFor((message) => message.type === 'ready'),
+    ])
+
+    const ball = makeBall(1)
+    const startedAt = Date.now()
+    hub.publishBall(ball)
+    hub.publishBall(ball)
+    await Promise.all([
+      first.waitFor((message) => message.type === 'ball'),
+      second.waitFor((message) => message.type === 'ball'),
+    ])
+
+    expect(Date.now() - startedAt).toBeLessThan(1_000)
+    expect(first.messages.filter((message) => message.type === 'ball')).toHaveLength(1)
+    expect(second.messages.filter((message) => message.type === 'ball')).toHaveLength(1)
+  })
+
+  it('buffers live events during replay, then flushes without duplication', async () => {
+    const balls = [makeBall(1)]
+    let beginReplay: (() => void) | undefined
+    let releaseReplay: (() => void) | undefined
+    const replayStarted = new Promise<void>((resolve) => {
+      beginReplay = resolve
+    })
+    const replayGate = new Promise<void>((resolve) => {
+      releaseReplay = resolve
+    })
+    const baseStore = memoryStore(balls)
+    const store: RealtimeStore = {
+      ...baseStore,
+      ballsAfter: async (...args) => {
+        beginReplay?.()
+        await replayGate
+        return baseStore.ballsAfter(...args)
+      },
+    }
+    const { hub, url } = await createHub(store)
+    const client = await connect(url, 0)
+    await replayStarted
+
+    balls.push(makeBall(2))
+    hub.publishBall(balls[1]!)
+    releaseReplay?.()
+    await client.waitFor((message) => message.type === 'ready')
+
+    expect(
+      client.messages
+        .filter((message) => message.type === 'ball')
+        .map((message) => message.seq),
+    ).toEqual([1, 2])
+  })
+
+  it('delivers every ordered ball to 50 clients in under one second', async () => {
+    const { hub, url } = await createHub(memoryStore([]))
+    const loadClients = await Promise.all(
+    Array.from({ length: 50 }, () => connect(url, 0)),
+    )
+    await Promise.all(
+    loadClients.map((client) =>
+      client.waitFor((message) => message.type === 'ready'),
+    ),
+    )
+
+    const balls = [makeBall(1), makeBall(2), makeBall(3)].map((ball) => ({
+    ...ball,
+    timestamp: new Date(),
+    }))
+    const broadcastStarted = Date.now()
+    for (const ball of balls) hub.publishBall(ball)
+
+    await Promise.all(
+    loadClients.map((client) =>
+      client.waitFor((message) => message.type === 'ball' && message.seq === 3),
+    ),
+    )
+    const elapsed = Date.now() - broadcastStarted
+
+    for (const client of loadClients) {
+    expect(
+      client.messages
+        .filter((message) => message.type === 'ball')
+        .map((message) => message.seq),
+    ).toEqual([1, 2, 3])
+    }
+    expect(elapsed).toBeLessThan(1_000)
+    const latencies = loadClients.flatMap((client) =>
+      client.messages
+        .filter(
+          (message) =>
+            message.type === 'ball' &&
+            (message.timestamp instanceof Date ||
+              typeof message.timestamp === 'string') &&
+            typeof message.receivedAt === 'number',
+        )
+        .map(
+          (message) =>
+            message.receivedAt! - new Date(message.timestamp!).getTime(),
+        ),
+    )
+    expect(Math.max(...latencies)).toBeLessThan(1_000)
+    console.info(
+      'WS_50_CLIENT_LOAD_RESULT',
+      JSON.stringify({
+        clients: loadClients.length,
+        balls: balls.length,
+        p95LatencyMs: [...latencies].sort((a, b) => a - b)[
+          Math.ceil(latencies.length * 0.95) - 1
+        ],
+        maxLatencyMs: Math.max(...latencies),
+      }),
+    )
+  })
+})

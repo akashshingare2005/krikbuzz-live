@@ -6,7 +6,7 @@ Krikbuzz Live is a full-stack cricket application with a separately managed Reac
 
 - Node.js 20 or newer
 - npm
-- MongoDB (local or Atlas) for API authentication
+- MongoDB Atlas or a MongoDB replica set (the simulator uses transactions)
 
 ## Setup
 
@@ -41,6 +41,8 @@ npm run dev
 ```
 
 Vite proxies `/api` requests to `http://localhost:3000`. The client and API retain separate package manifests and lockfiles.
+
+The backend starts the persistent `demo` match simulator after connecting to MongoDB. Configure MongoDB before starting the API. MongoDB Atlas supports the multi-document transactions used to persist each ball and advance its sequence atomically.
 
 ## Authentication
 
@@ -92,7 +94,7 @@ The response is `{ "user": { "id": "...", "name": "...", "email": "...", "role":
 
 The browser stores the bearer token in `localStorage` because the API contract requires bearer authentication. This is less resistant to cross-site scripting than an HttpOnly cookie; keep the frontend free of untrusted scripts, use HTTPS in production, and avoid storing additional sensitive data. Logout removes the token from this browser; the stateless token remains valid until its one-hour expiry, unless the account is disabled.
 
-For a separately hosted frontend/API, set the client build-time variable `VITE_API_BASE_URL` to the API origin. The Vite development proxy targets `http://localhost:3000` by default.
+For a separately hosted frontend/API, set the client build-time variable `VITE_API_BASE_URL` to the API origin and backend `CLIENT_ORIGIN` to the exact frontend origin. The Vite development proxy targets `http://localhost:3000` by default.
 
 ### Admin provisioning
 
@@ -103,6 +105,25 @@ npm run admin:provision -- akash@example.com
 ```
 
 The command requires the configured MongoDB access, only promotes an existing account, and should be disabled again after use. Restrict access to production environment configuration and database credentials.
+
+## Live cricket
+
+The dashboard is available at `http://localhost:5173/live` and reads the actual `demo` match scoreboard and ball history from the API.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/matches` | List match scoreboards with innings/over totals and recent balls. |
+| `GET` | `/api/matches/:id` | Read a single match scoreboard. |
+| `GET` | `/api/matches/:id/balls?since=<seq>&limit=<n>` | Read persisted balls after an inclusive sequence cursor; default limit 100, max 500. |
+| `WS` | `/ws?matchId=demo&since=<seq>` | Subscribe to persisted ball events and replay missed sequences. |
+
+Ball history is sorted by ascending `seq`. Paginate using the last returned sequence as the next `since` value; do not increment the cursor before successfully processing an event.
+
+Each WebSocket event is JSON with `type: "ball"` and a monotonically increasing `seq`, along with the persisted delivery fields. The server sends a `ready` message after replay. The browser reconnects using its last processed sequence and de-duplicates replay/live overlap.
+
+The simulator is leased through the MongoDB match record so only one app instance produces demo deliveries at a time. The lease is renewed while running and released on orderly shutdown; an expired lease can be claimed after a process crash. Each delivery, match sequence increment, and innings score increment are committed in one MongoDB transaction before it is broadcast. Delivery ticks run every three seconds after the initial persisted delivery.
+
+Scores use integer legal-ball counts. Wides and no-balls are illegal; byes and leg-byes are legal unless paired with an illegal extra. Overs display as `legalBalls / 6` and `legalBalls % 6` (for example 17 legal balls is `2.5` overs). Run rate is `runs * 6 / legalBalls`.
 
 ## Validation and tests
 
@@ -115,5 +136,13 @@ Set-Location client
 npm run build
 npm run lint
 ```
+
+With the API running against a configured MongoDB replica set or Atlas database, run the 50-client WebSocket load test:
+
+```powershell
+npm run test:ws-load
+```
+
+It compares each client's ordered event sequence against persisted ball history and reports p95 and maximum delivery latency. Optional `LOAD_TEST_API_URL`, `LOAD_TEST_WS_URL` and `LOAD_TEST_DURATION_MS` variables configure the test targets and duration.
 
 The health endpoint remains `GET /api/health` and returns exactly `{"status":"ok"}`. See [ARCHITECTURE.md](./ARCHITECTURE.md) for the module layout and request flow.

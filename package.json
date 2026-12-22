@@ -11,6 +11,7 @@
     "start": "node dist/server.js",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:ws-load": "tsx server/src/scripts/websocket-load-test.ts",
     "admin:provision": "tsx server/src/scripts/provision-admin.ts"
   },
   "keywords": [

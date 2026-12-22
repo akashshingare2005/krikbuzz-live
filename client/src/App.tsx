@@ -3,6 +3,7 @@ import { AccountPage } from './auth/AccountPage'
 import { AuthPage } from './auth/AuthPage'
 import { AuthProvider } from './auth/AuthProvider'
 import { RequireAuth } from './auth/RequireAuth'
+import { LiveDashboard } from './live/LiveDashboard'
 import './App.css'
 
 function ArrowIcon() {
@@ -44,7 +45,7 @@ function LandingPage() {
           <a className="transition hover:text-white" href="#about">Our game</a>
         </nav>
         <Link
-          to="/login"
+          to="/live"
           className="inline-flex items-center gap-2 rounded-full border border-white/15 px-4 py-2.5 text-xs font-semibold tracking-wide text-white transition hover:border-lime-300/60 hover:text-lime-200 sm:px-5 sm:text-sm"
         >
           Enter the game <ArrowIcon />
@@ -69,7 +70,7 @@ function LandingPage() {
             </p>
             <div className="mt-9 flex flex-wrap items-center gap-4">
               <Link
-                to="/signup"
+                to="/live"
                 className="inline-flex items-center gap-3 rounded-full bg-lime-300 px-6 py-3.5 text-sm font-bold text-ink-950 transition hover:bg-lime-200"
               >
                 Discover Krikbuzz <ArrowIcon />
@@ -310,6 +311,7 @@ function App() {
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/signup" element={<AuthPage mode="signup" />} />
+          <Route path="/live" element={<LiveDashboard />} />
           <Route element={<RequireAuth />}>
             <Route path="/account" element={<AccountPage />} />
           </Route>

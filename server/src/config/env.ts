@@ -6,6 +6,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   MONGODB_URI: z.string().min(1),
   JWT_SECRET: z.string().min(32).refine((value) => new Set(value).size >= 16),
+  CLIENT_ORIGIN: z.string().url().default('http://localhost:5173'),
   ADMIN_PROVISIONING_ENABLED: z
     .enum(['true', 'false'])
     .default('false')
@@ -26,5 +27,6 @@ export const env = {
   port: parsedEnv.data.PORT,
   mongoUri: parsedEnv.data.MONGODB_URI,
   jwtSecret: parsedEnv.data.JWT_SECRET,
+  clientOrigin: parsedEnv.data.CLIENT_ORIGIN,
   adminProvisioningEnabled: parsedEnv.data.ADMIN_PROVISIONING_ENABLED,
 }
