@@ -16,6 +16,9 @@ interface TestMessage extends Omit<Partial<BallRecord>, 'timestamp'> {
   id?: string
   matchId?: string
   text?: string
+  commentary?: string | null
+  status?: string
+  source?: string
   user?: { id: string; name: string }
   boundary?: number
   receivedAt?: number
@@ -171,6 +174,47 @@ describe('native WebSocket live feed', () => {
     expect(Date.now() - startedAt).toBeLessThan(1_000)
     expect(first.messages.filter((message) => message.type === 'ball')).toHaveLength(1)
     expect(second.messages.filter((message) => message.type === 'ball')).toHaveLength(1)
+  })
+
+  it('broadcasts fallback commentary immediately and allows the AI event to replace it', async () => {
+    const { hub, url } = await createHub(memoryStore([]))
+    const client = await connect(url, 0)
+    await client.waitFor((message) => message.type === 'ready')
+
+    hub.publishCommentary({
+      matchId: 'demo',
+      seq: 1,
+      status: 'pending',
+      source: 'live',
+      commentary: 'A single keeps the score moving.',
+      updatedAt: new Date('2026-12-24T00:00:00.000Z'),
+    })
+    const fallback = await client.waitFor(
+      (message) => message.type === 'commentary',
+    )
+    expect(fallback).toMatchObject({
+      seq: 1,
+      source: 'live',
+      status: 'pending',
+      commentary: 'A single keeps the score moving.',
+    })
+
+    hub.publishCommentary({
+      matchId: 'demo',
+      seq: 1,
+      status: 'generated',
+      source: 'ai',
+      commentary: 'A neat single nudges the total along.',
+      updatedAt: new Date('2026-12-24T00:00:01.000Z'),
+    })
+    const generated = await client.waitFor(
+      (message) => message.type === 'commentary' && message.source === 'ai',
+    )
+    expect(generated).toMatchObject({
+      seq: 1,
+      source: 'ai',
+      status: 'generated',
+    })
   })
 
   it('sends leaderboard refresh events without changing ball messages', async () => {

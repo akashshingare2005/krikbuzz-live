@@ -1,6 +1,7 @@
 import { Schema, model } from 'mongoose'
 
 export type MatchStatus = 'live' | 'completed'
+export type MatchFormat = 'T20' | 'ODI' | 'Test'
 
 export interface MatchTeam {
   name: string
@@ -18,6 +19,8 @@ export interface InningsRecord {
 export interface MatchRecord {
   _id: string
   title: string
+  format: MatchFormat
+  inningsPerMatch: number
   teams: MatchTeam[]
   innings: InningsRecord[]
   currentInnings: number
@@ -54,11 +57,13 @@ const matchSchema = new Schema<MatchRecord>(
   {
     _id: { type: String, required: true },
     title: { type: String, required: true },
+    format: { type: String, enum: ['T20', 'ODI', 'Test'], required: true },
+    inningsPerMatch: { type: Number, required: true, min: 1, max: 4 },
     teams: { type: [teamSchema], required: true },
     innings: { type: [inningsSchema], required: true },
     currentInnings: { type: Number, required: true, min: 1 },
     status: { type: String, enum: ['live', 'completed'], required: true },
-    oversPerInnings: { type: Number, required: true, min: 1 },
+    oversPerInnings: { type: Number, required: true, min: 1, max: 500 },
     nextSeq: { type: Number, required: true, min: 0, default: 0 },
     predictionLockVersion: { type: Number, required: true, min: 0, default: 0 },
     simulatorLeaseOwner: { type: String, default: null },

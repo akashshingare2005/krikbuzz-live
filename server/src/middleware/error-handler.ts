@@ -1,4 +1,5 @@
 import type { ErrorRequestHandler } from 'express'
+import { logServerError } from './mongo-diagnostics.js'
 
 export class HttpError extends Error {
   constructor(
@@ -21,9 +22,6 @@ export const errorHandler: ErrorRequestHandler = (
     return
   }
 
-  console.error(
-    'Unhandled request error',
-    error instanceof Error ? error.name : 'UnknownError',
-  )
+  logServerError('Unhandled request error', error)
   response.status(500).json({ error: 'Internal server error' })
 }

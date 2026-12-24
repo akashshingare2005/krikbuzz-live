@@ -3,12 +3,14 @@ import mongoose from 'mongoose'
 import { app } from './app.js'
 import { env } from './config/env.js'
 import { connectDatabase } from './database/connect.js'
+import { startBallCommentaryWorker } from './simulator/commentary-worker.js'
 import { startSimulator } from './simulator/live-simulator.js'
 import { createWebSocketHub } from './websocket/live-websocket.js'
 
 const httpServer = createServer(app)
 const webSocketHub = createWebSocketHub(httpServer)
 let stopSimulator: (() => Promise<void>) | undefined
+let stopCommentaryWorker: (() => Promise<void>) | undefined
 let shuttingDown = false
 
 async function shutdown(signal: string): Promise<void> {
@@ -18,6 +20,7 @@ async function shutdown(signal: string): Promise<void> {
 
   try {
     await stopSimulator?.()
+    await stopCommentaryWorker?.()
     await webSocketHub.close()
     if (httpServer.listening) {
       await new Promise<void>((resolve, reject) => {
@@ -39,8 +42,13 @@ process.once('SIGTERM', () => void shutdown('SIGTERM'))
 
 try {
   await connectDatabase()
+  const commentaryWorker = startBallCommentaryWorker((commentary) => {
+    webSocketHub.publishCommentary(commentary)
+  })
+  stopCommentaryWorker = commentaryWorker.stop
   const simulator = await startSimulator((delivery) => {
     webSocketHub.publishBall(delivery.ball)
+    webSocketHub.publishCommentary(delivery.commentary)
     if (delivery.scoring) {
       webSocketHub.publishLeaderboard(
         delivery.ball.matchId,

@@ -14,6 +14,8 @@ function makeMatch(): MatchRecord {
   return {
     _id: 'demo',
     title: 'Krikbuzz Live Demo',
+    format: 'T20',
+    inningsPerMatch: 2,
     teams: [
       { name: 'New Zealand', shortName: 'NZ' },
       { name: 'Sri Lanka', shortName: 'SL' },

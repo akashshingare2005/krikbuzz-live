@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from './useAuth'
 
 type AuthMode = 'login' | 'signup'
@@ -26,8 +26,8 @@ function validateForm(
     return 'Enter a valid email address.'
   }
   if (mode === 'signup') {
-    if (password.length < 12 || !/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/[0-9]/.test(password)) {
-      return 'Use at least 12 characters with uppercase, lowercase, and a number.'
+    if (password.length < 8 || !/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/[0-9]/.test(password)) {
+      return 'Use at least 8 characters with uppercase, lowercase, and a number.'
     }
     if (new TextEncoder().encode(password).length > 72) {
       return 'Your password must be no more than 72 bytes.'
@@ -41,7 +41,6 @@ function validateForm(
 export function AuthPage({ mode }: { mode: AuthMode }) {
   const { user, isLoading, login, signup } = useAuth()
   const navigate = useNavigate()
-  const location = useLocation()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -49,14 +48,9 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState('')
   const isSignup = mode === 'signup'
-  const requestedReturn = (location.state as { from?: string } | null)?.from
-  const returnTo =
-    requestedReturn?.startsWith('/') && !requestedReturn.startsWith('//')
-      ? requestedReturn
-      : '/account'
 
   if (!isLoading && user) {
-    return <Navigate to="/account" replace />
+    return <Navigate to="/live" replace />
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -75,7 +69,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
       } else {
         await login(email.trim(), password)
       }
-      navigate(returnTo, { replace: true })
+      navigate('/live', { replace: true })
     } catch (submissionError) {
       setError(
         submissionError instanceof Error
@@ -164,7 +158,7 @@ export function AuthPage({ mode }: { mode: AuthMode }) {
                 </span>
                 {isSignup && (
                   <span className="mt-2 block text-xs text-white/40">
-                    At least 12 characters with uppercase, lowercase, and a number.
+                    At least 8 characters with uppercase, lowercase, and a number.
                   </span>
                 )}
               </label>

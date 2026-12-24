@@ -118,6 +118,41 @@ describe('chat service', () => {
     expect(ChatMessage.create).not.toHaveBeenCalled()
   })
 
+  it('accepts normal requests while the user is under the rolling limit', async () => {
+    vi.mocked(ChatRateLimit.findOneAndUpdate).mockResolvedValue({
+      lastRequestAccepted: true,
+    } as never)
+
+    const results: boolean[] = []
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      results.push(await consumeChatRateLimit(userId, 'demo'))
+    }
+
+    expect(results).toEqual([true, true, true, true, true])
+    expect(ChatRateLimit.findOneAndUpdate).toHaveBeenCalledTimes(5)
+    expect(ChatRateLimit.findOneAndUpdate.mock.calls[0]?.[2]).toMatchObject({
+      returnDocument: 'after',
+      upsert: true,
+      updatePipeline: true,
+    })
+  })
+
+  it('rejects the sixth request in the same rolling ten-second window', async () => {
+    let requestCount = 0
+    vi.mocked(ChatRateLimit.findOneAndUpdate).mockImplementation(async () => {
+      requestCount += 1
+      return { lastRequestAccepted: requestCount <= 5 } as never
+    })
+
+    const results: boolean[] = []
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      results.push(await consumeChatRateLimit(userId, 'demo'))
+    }
+
+    expect(results).toEqual([true, true, true, true, true, false])
+    expect(ChatRateLimit.findOneAndUpdate).toHaveBeenCalledTimes(6)
+  })
+
   it('does not persist content rejected by moderation', async () => {
     vi.mocked(Match.exists).mockResolvedValue({ _id: 'demo' } as never)
     vi.mocked(ChatRateLimit.findOneAndUpdate).mockResolvedValue({
@@ -183,10 +218,17 @@ describe('chat service', () => {
             ],
           }),
           lastRequestAccepted: expect.any(Object),
+          expiresAt: {
+            $dateAdd: { startDate: '$$NOW', unit: 'hour', amount: 1 },
+          },
         }),
       },
     ])
-    expect(options).toMatchObject({ upsert: true, new: true })
+    expect(options).toMatchObject({
+      upsert: true,
+      returnDocument: 'after',
+      updatePipeline: true,
+    })
   })
 
   it('returns approved history in chronological order with a stable cursor', async () => {

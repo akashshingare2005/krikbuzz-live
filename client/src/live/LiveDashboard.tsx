@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { AskMatchPanel } from './AskMatchPanel'
 import { ChatPanel } from './ChatPanel'
+import { ExternalMatchesPanel } from './ExternalMatchesPanel'
 import { PredictionsPanel } from './PredictionsPanel'
 import {
   createMatchSocketUrl,
   describeDelivery,
+  fetchCommentary,
   isChatMessage,
+  isCommentaryEvent,
   fetchBalls,
   fetchMatches,
   formatBallLabel,
@@ -13,6 +17,7 @@ import {
   isLiveBall,
   type LeaderboardEntry,
   type ChatMessage,
+  type BallCommentary,
   type InningsScore,
   type LiveBall,
   type MatchScoreboard,
@@ -42,6 +47,35 @@ function mergeChatMessages(
         left.id.localeCompare(right.id),
     )
     .slice(-200)
+}
+
+function mergeCommentaries(
+  current: Record<number, BallCommentary>,
+  incoming: BallCommentary[],
+): Record<number, BallCommentary> {
+  const next = { ...current }
+  for (const commentary of incoming) {
+    const existing = next[commentary.seq]
+    if (existing) {
+      const incomingTime = Date.parse(commentary.updatedAt)
+      const existingTime = Date.parse(existing.updatedAt)
+      const statusPriority = {
+        pending: 0,
+        processing: 1,
+        generated: 2,
+        failed: 2,
+      }
+      if (
+        incomingTime < existingTime ||
+        (incomingTime === existingTime &&
+          statusPriority[commentary.status] < statusPriority[existing.status])
+      ) {
+        continue
+      }
+    }
+    next[commentary.seq] = commentary
+  }
+  return next
 }
 
 function addBallToMatch(match: MatchScoreboard, ball: LiveBall): MatchScoreboard {
@@ -155,6 +189,8 @@ function MatchDashboard() {
   const [lastBallSeq, setLastBallSeq] = useState(0)
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([])
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([])
+  const [commentaries, setCommentaries] = useState<Record<number, BallCommentary>>({})
+  const [commentaryError, setCommentaryError] = useState('')
   const matchRef = useRef<MatchScoreboard | null>(null)
   const lastSeqRef = useRef(0)
   const pendingRef = useRef(new Map<number, LiveBall>())
@@ -166,6 +202,17 @@ function MatchDashboard() {
   const appendChatMessages = useCallback((messages: ChatMessage[]) => {
     setChatMessages((current) => mergeChatMessages(current, messages))
   }, [])
+  const appendCommentaries = useCallback((messages: BallCommentary[]) => {
+    setCommentaries((current) => mergeCommentaries(current, messages))
+  }, [])
+  const recoverCommentary = useCallback(async (matchId: string) => {
+    const messages = await fetchCommentary(
+      matchId,
+      Math.max(0, lastSeqRef.current - 100),
+    )
+    appendCommentaries(messages)
+    setCommentaryError('')
+  }, [appendCommentaries])
   const setLeaderboardRefresh = useCallback((refresh: () => void) => {
     leaderboardRefreshRef.current = refresh
   }, [])
@@ -272,6 +319,9 @@ function MatchDashboard() {
         void fetchLeaderboard(demoMatch.matchId)
           .then(setLeaderboard)
           .catch(() => undefined)
+        void recoverCommentary(demoMatch.matchId).catch(() => {
+          setCommentaryError('Unable to load stored commentary.')
+        })
       })
       .catch((loadError: unknown) => {
         if (active) {
@@ -289,7 +339,7 @@ function MatchDashboard() {
     return () => {
       active = false
     }
-  }, [commitMatch])
+  }, [commitMatch, recoverCommentary])
 
   const activeMatchId = match?.matchId
 
@@ -318,6 +368,9 @@ function MatchDashboard() {
         if (payload.type === 'ready') {
           retryCount = 0
           setConnection('live')
+          void recoverCommentary(activeMatchId).catch(() => {
+            setCommentaryError('Unable to load stored commentary.')
+          })
         } else if (payload.type === 'leaderboard') {
           leaderboardRefreshRef.current()
         } else if (
@@ -326,6 +379,19 @@ function MatchDashboard() {
           payload.matchId === activeMatchId
         ) {
           chatHandlerRef.current(payload)
+        } else if (
+          payload.type === 'commentary' &&
+          isCommentaryEvent(payload) &&
+          payload.matchId === activeMatchId
+        ) {
+          appendCommentaries([{
+            matchId: payload.matchId,
+            seq: payload.seq,
+            status: payload.status,
+            source: payload.source,
+            commentary: payload.commentary,
+            updatedAt: payload.timestamp,
+          }])
         } else if (
           payload.type === 'ball' &&
           isLiveBall(payload)
@@ -351,7 +417,7 @@ function MatchDashboard() {
       if (retryTimer !== undefined) window.clearTimeout(retryTimer)
       socket?.close()
     }
-  }, [activeMatchId])
+  }, [activeMatchId, appendCommentaries, recoverCommentary])
 
   const retryLoading = async () => {
     setLoading(true)
@@ -419,6 +485,7 @@ function MatchDashboard() {
         <Brand />
         <nav className="live-nav">
           <span className="live-nav-active">Live centre</span>
+          <Link to="/account">Account</Link>
           <Link to="/">Krikbuzz home</Link>
         </nav>
         <ConnectionBadge state={connection} />
@@ -446,7 +513,10 @@ function MatchDashboard() {
 
         <section className="scoreboard-card" aria-label="Live scoreboard">
           <div className="scoreboard-topline">
-            <span className="live-overline"><span /> Match in progress</span>
+            <span className="live-overline">
+              <span />
+              {match.status === 'completed' ? 'Match complete' : 'Match in progress'}
+            </span>
             <span className="sequence-label">Ball #{lastBallSeq}</span>
           </div>
           <div className="scoreboard-main">
@@ -520,6 +590,14 @@ function MatchDashboard() {
                     <span className="delivery-total">
                       {ball.totalRuns > 0 ? `+${ball.totalRuns}` : '·'}
                     </span>
+                    {commentaries[ball.seq]?.commentary && (
+                      <span className="ball-commentary" aria-live="polite">
+                        <span>
+                          {commentaries[ball.seq].source === 'ai' ? 'AI' : 'Live commentary'}
+                        </span>
+                        {commentaries[ball.seq].commentary}
+                      </span>
+                    )}
                   </li>
                 ))}
               </ol>
@@ -594,8 +672,12 @@ function MatchDashboard() {
               messages={chatMessages}
               onMessagesReceived={appendChatMessages}
             />
+            <AskMatchPanel matchId={match.matchId} />
           </aside>
         </div>
+        {commentaryError && (
+          <p className="commentary-sync-error" role="status">{commentaryError}</p>
+        )}
       </div>
 
       <footer className="live-footer">
@@ -616,5 +698,10 @@ function Brand() {
 }
 
 export function LiveDashboard() {
-  return <MatchDashboard />
+  return (
+    <>
+      <ExternalMatchesPanel />
+      <MatchDashboard />
+    </>
+  )
 }

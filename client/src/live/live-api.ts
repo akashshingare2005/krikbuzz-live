@@ -55,6 +55,142 @@ export interface MatchScoreboard {
   recentDeliveries: LiveBall[]
 }
 
+export type ExternalMatchStatus = 'live' | 'recent' | 'upcoming'
+export type ExternalMatchType = 'all' | 'international' | 'league' | 'domestic' | 'women'
+
+export interface ExternalFreshness {
+  source: 'api.sh-cricbuzz'
+  fetchedAt: string
+  cached: boolean
+  stale: boolean
+  creditsUsed?: number
+}
+
+export interface ExternalInningsSummary {
+  innings_id?: number
+  runs?: number | null
+  wickets?: number | null
+  overs?: number | string | null
+}
+
+export interface ExternalTeam {
+  id?: number
+  name?: string | null
+  short_name?: string | null
+  image?: string | null
+  innings?: ExternalInningsSummary[]
+}
+
+export interface ExternalMatch {
+  match_id: number
+  series_id?: number | null
+  series_name?: string | null
+  description?: string | null
+  format?: string | null
+  match_type?: string | null
+  start_time?: string | null
+  state?: string | null
+  status?: string | null
+  team1?: ExternalTeam
+  team2?: ExternalTeam
+  venue?: { ground?: string | null; city?: string | null } | null
+  url?: string | null
+}
+
+export interface ExternalMatchList {
+  status: ExternalMatchStatus
+  type: ExternalMatchType
+  count: number
+  series: Array<{
+    seriesId: number
+    seriesName: string
+    matchType: string | null
+    matchIds: number[]
+  }>
+  matches: ExternalMatch[]
+  freshness: ExternalFreshness
+}
+
+export interface ExternalScorecardInnings {
+  innings_id?: number
+  batting_team?: { id?: number; name?: string | null; short_name?: string | null }
+  bowling_team?: { id?: number; name?: string | null; short_name?: string | null }
+  score?: number | null
+  wickets?: number | null
+  overs?: number | string | null
+  run_rate?: number | null
+  extras?: Record<string, number | null | undefined>
+  batting?: Array<{
+    player_id?: number
+    name?: string | null
+    runs?: number | null
+    balls?: number | null
+    fours?: number | null
+    sixes?: number | null
+    dismissal?: string | null
+  }>
+  bowling?: Array<{
+    player_id?: number
+    name?: string | null
+    overs?: number | string | null
+    maidens?: number | null
+    runs?: number | null
+    wickets?: number | null
+    economy?: number | null
+  }>
+}
+
+export interface ExternalCommentaryItem {
+  type?: string | null
+  innings_id?: number | null
+  over?: number | string | null
+  time?: string | null
+  text?: string | null
+  events?: string[]
+  team?: string | null
+}
+
+export interface ExternalOverItem {
+  innings_id?: number
+  over?: number
+  runs?: number | null
+  score?: number | null
+  wickets?: number | null
+  summary?: string | null
+  team?: string | null
+}
+
+export interface ExternalSquadTeam {
+  id?: number
+  name?: string | null
+  short_name?: string | null
+  players?: {
+    playing_xi?: Array<{ id?: number; name?: string | null; role?: string | null; image?: string | null }>
+    bench?: Array<{ id?: number; name?: string | null; role?: string | null; image?: string | null }>
+    support_staff?: Array<{ id?: number; name?: string | null; role?: string | null; image?: string | null }>
+  }
+}
+
+export interface ExternalMatchDetails {
+  match: ExternalMatch & {
+    mini_score?: Record<string, unknown> | null
+  } | null
+  scorecard: {
+    status?: string | null
+    innings: ExternalScorecardInnings[]
+  } | null
+  commentary: {
+    items: ExternalCommentaryItem[]
+    next_cursor?: string | null
+  } | null
+  overs: {
+    items: ExternalOverItem[]
+    next_cursor?: string | null
+  } | null
+  squads: { teams: ExternalSquadTeam[] } | null
+  freshness: ExternalFreshness
+}
+
 export type PredictionBucket = '0-5' | '6-10' | '11+'
 
 export interface MyPrediction {
@@ -95,6 +231,21 @@ export interface ChatMessage {
 export interface ChatHistoryPage {
   messages: ChatMessage[]
   nextCursor: string | null
+}
+
+export interface BallCommentary {
+  matchId: string
+  seq: number
+  status: 'pending' | 'processing' | 'generated' | 'failed'
+  source: 'live' | 'ai'
+  commentary: string | null
+  updatedAt: string
+}
+
+export interface CommentaryEvent
+  extends Omit<BallCommentary, 'updatedAt'> {
+  type: 'commentary'
+  timestamp: string
 }
 
 export class LiveApiError extends Error {
@@ -146,6 +297,25 @@ export function isChatMessage(value: unknown): value is ChatMessage & { type: 'c
     typeof message.timestamp === 'string' &&
     typeof user.id === 'string' &&
     typeof user.name === 'string'
+  )
+}
+
+export function isCommentaryEvent(
+  value: unknown,
+): value is CommentaryEvent {
+  if (!value || typeof value !== 'object') return false
+  const commentary = value as Record<string, unknown>
+  return (
+    commentary.type === 'commentary' &&
+    typeof commentary.matchId === 'string' &&
+    Number.isSafeInteger(commentary.seq) &&
+    ['pending', 'processing', 'generated', 'failed'].includes(
+      String(commentary.status),
+    ) &&
+    ['live', 'ai'].includes(String(commentary.source)) &&
+    (commentary.commentary === null ||
+      typeof commentary.commentary === 'string') &&
+    typeof commentary.timestamp === 'string'
   )
 }
 
@@ -323,6 +493,110 @@ export async function sendChatMessage(
     )
   }
   return body.message
+}
+
+export async function fetchCommentary(
+  matchId: string,
+  since: number,
+  limit = 100,
+): Promise<BallCommentary[]> {
+  const query = new URLSearchParams({
+    since: String(since),
+    limit: String(limit),
+  })
+  const result = await getJson<{ commentary: BallCommentary[] }>(
+    `/matches/${encodeURIComponent(matchId)}/commentary?${query}`,
+  )
+  return result.commentary
+}
+
+export async function askMatch(
+  matchId: string,
+  question: string,
+  token: string,
+): Promise<string> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/matches/${encodeURIComponent(matchId)}/ask`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ question }),
+    },
+  )
+  const body = (await response.json().catch(() => null)) as
+    | ({ answer: string; error?: string })
+    | null
+  if (!response.ok || !body || typeof body.answer !== 'string') {
+    throw new LiveApiError(
+      body?.error ?? `Request failed (${response.status})`,
+      response.status,
+    )
+  }
+  return body.answer
+}
+
+export async function fetchExternalMatches(
+  status: ExternalMatchStatus,
+  type: ExternalMatchType,
+): Promise<ExternalMatchList> {
+  const query = new URLSearchParams({ status, type })
+  return getJson<ExternalMatchList>(`/external/matches?${query}`)
+}
+
+export async function fetchExternalMatchDetails(
+  matchId: number,
+): Promise<ExternalMatchDetails> {
+  return getJson<ExternalMatchDetails>(`/external/matches/${matchId}`)
+}
+
+export async function fetchExternalCommentary(
+  matchId: number,
+  cursor: string,
+): Promise<{
+  commentary: ExternalCommentaryItem[]
+  nextCursor: string | null
+}> {
+  const query = new URLSearchParams({ cursor })
+  return getJson(`/external/matches/${matchId}/commentary?${query}`)
+}
+
+export async function fetchExternalOvers(
+  matchId: number,
+  cursor: string,
+): Promise<{ overs: ExternalOverItem[]; nextCursor: string | null }> {
+  const query = new URLSearchParams({ cursor })
+  return getJson(`/external/matches/${matchId}/overs?${query}`)
+}
+
+export async function askExternalMatch(
+  matchId: string,
+  question: string,
+  token: string,
+): Promise<string> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/external/matches/${encodeURIComponent(matchId)}/ask`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ question }),
+    },
+  )
+  const body = (await response.json().catch(() => null)) as
+    | ({ answer: string; error?: string })
+    | null
+  if (!response.ok || !body || typeof body.answer !== 'string') {
+    throw new LiveApiError(
+      body?.error ?? `Request failed (${response.status})`,
+      response.status,
+    )
+  }
+  return body.answer
 }
 
 export function createMatchSocketUrl(matchId: string, since: number): string {

@@ -1245,3 +1245,664 @@
     transform: translateY(0);
   }
 }
+
+.ball-commentary {
+  grid-column: 2 / -1;
+  margin-top: -0.25rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  color: #e0e9dd;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  animation: chat-message-in 260ms ease-out both;
+}
+
+.ball-commentary > span {
+  flex: 0 0 auto;
+  border: 1px solid rgb(201 255 91 / 22%);
+  border-radius: 0.32rem;
+  background: rgb(201 255 91 / 8%);
+  padding: 0.08rem 0.28rem;
+  color: #c9ff5b;
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.commentary-sync-error {
+  margin: 0.8rem 0 0;
+  color: #ffb59f;
+  font-size: 0.75rem;
+}
+
+.ask-match-panel {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.ask-ai-mark {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border: 1px solid rgb(201 255 91 / 20%);
+  border-radius: 0.65rem;
+  background: rgb(201 255 91 / 8%);
+  color: #c9ff5b;
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.ask-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.ask-suggestions button {
+  border: 1px solid rgb(255 255 255 / 8%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 3%);
+  padding: 0.38rem 0.58rem;
+  color: #b9c3bc;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.66rem;
+  line-height: 1.3;
+  transition: border-color 160ms ease, color 160ms ease, background 160ms ease;
+}
+
+.ask-suggestions button:hover:not(:disabled) {
+  border-color: rgb(201 255 91 / 35%);
+  background: rgb(201 255 91 / 6%);
+  color: #e9f2e7;
+}
+
+.ask-suggestions button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.ask-conversation {
+  display: grid;
+  max-height: 360px;
+  gap: 0.75rem;
+  overflow-y: auto;
+  scrollbar-color: rgb(201 255 91 / 30%) transparent;
+}
+
+.ask-exchange {
+  display: grid;
+  gap: 0.55rem;
+  animation: chat-message-in 220ms ease-out both;
+}
+
+.ask-question,
+.ask-answer {
+  margin: 0;
+  border-radius: 0.78rem;
+  padding: 0.68rem 0.78rem;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.ask-question {
+  justify-self: end;
+  max-width: 90%;
+  background: rgb(201 255 91 / 10%);
+  color: #e5f3d4;
+}
+
+.ask-answer {
+  border: 1px solid rgb(255 255 255 / 6%);
+  background: rgb(255 255 255 / 3%);
+  color: #cbd4ce;
+}
+
+.ask-thinking {
+  margin: 0;
+  color: #c9ff5b;
+  font-size: 0.75rem;
+  animation: chat-message-in 220ms ease-out both;
+}
+
+.ask-form {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.ask-form textarea {
+  width: 100%;
+  min-height: 62px;
+  resize: vertical;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 0.8rem;
+  background: rgb(255 255 255 / 4%);
+  padding: 0.72rem 0.8rem;
+  color: #f5f7f4;
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+.ask-form textarea:focus {
+  border-color: rgb(201 255 91 / 55%);
+  outline: 2px solid rgb(201 255 91 / 14%);
+}
+
+.ask-form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.ask-form-footer > span {
+  color: #89938d;
+  font-size: 0.64rem;
+}
+
+.ask-form-footer button {
+  min-height: 34px;
+  border: 0;
+  border-radius: 0.62rem;
+  background: #c9ff5b;
+  padding: 0.4rem 0.82rem;
+  color: #11170c;
+  cursor: pointer;
+  font-size: 0.74rem;
+  font-weight: 750;
+}
+
+.ask-form-footer button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.ask-error {
+  margin: 0;
+  color: #ff9a8b;
+  font-size: 0.74rem;
+  line-height: 1.45;
+}
+
+.external-match-center {
+  width: min(100% - 2.5rem, 1180px);
+  margin: 2rem auto;
+  color: #f5f7f4;
+}
+
+.external-center-heading,
+.external-detail-header,
+.external-innings-heading,
+.external-controls,
+.external-match-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.external-center-heading {
+  align-items: flex-start;
+  margin-bottom: 1.5rem;
+}
+
+.external-center-heading h1 {
+  margin-top: 0.4rem;
+  font-size: clamp(1.7rem, 3vw, 2.5rem);
+  font-weight: 720;
+  letter-spacing: -0.045em;
+}
+
+.external-center-heading p:not(.live-kicker) {
+  max-width: 46rem;
+  margin-top: 0.55rem;
+  color: rgb(255 255 255 / 54%);
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+
+.external-provider-badge,
+.external-source-chip {
+  flex: 0 0 auto;
+  border: 1px solid rgb(201 255 91 / 22%);
+  border-radius: 999px;
+  background: rgb(201 255 91 / 6%);
+  padding: 0.4rem 0.65rem;
+  color: #c9ff5b;
+  font-size: 0.62rem;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+}
+
+.external-controls {
+  align-items: flex-end;
+  margin-bottom: 0.65rem;
+}
+
+.external-tabs {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.external-tabs button,
+.external-category select,
+.external-secondary-button {
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 0.65rem;
+  background: rgb(255 255 255 / 3%);
+  color: rgb(255 255 255 / 70%);
+  font: inherit;
+}
+
+.external-tabs button {
+  padding: 0.7rem 1rem;
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+
+.external-tabs button:hover,
+.external-tabs .external-tab-active {
+  border-color: rgb(201 255 91 / 35%);
+  background: rgb(201 255 91 / 8%);
+  color: #c9ff5b;
+}
+
+.external-category {
+  display: grid;
+  gap: 0.35rem;
+  color: rgb(255 255 255 / 46%);
+  font-size: 0.68rem;
+}
+
+.external-category select {
+  min-width: 10.5rem;
+  padding: 0.65rem 2rem 0.65rem 0.75rem;
+  color: #f5f7f4;
+}
+
+.external-category option {
+  background: #101714;
+}
+
+.external-freshness,
+.external-state {
+  margin: 0.8rem 0;
+  color: rgb(255 255 255 / 45%);
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+
+.external-freshness-stale {
+  color: #f5be62;
+}
+
+.external-state,
+.external-detail-card {
+  border: 1px solid rgb(255 255 255 / 9%);
+  border-radius: 0.9rem;
+  background: rgb(255 255 255 / 2%);
+  padding: 1rem;
+}
+
+.external-error {
+  border-color: rgb(255 119 119 / 26%);
+  color: #ffaaaa;
+}
+
+.external-error small {
+  display: block;
+  margin-top: 0.35rem;
+  color: rgb(255 255 255 / 45%);
+}
+
+.external-match-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+}
+
+.external-match-card {
+  width: 100%;
+  border: 1px solid rgb(255 255 255 / 9%);
+  border-radius: 1rem;
+  background: linear-gradient(145deg, rgb(255 255 255 / 3%), rgb(255 255 255 / 1%));
+  padding: 1rem;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.external-match-card:hover,
+.external-match-card-selected {
+  border-color: rgb(201 255 91 / 42%);
+  background: rgb(201 255 91 / 4%);
+}
+
+.external-match-card-top {
+  color: rgb(255 255 255 / 42%);
+  font-size: 0.65rem;
+}
+
+.external-match-description {
+  margin-top: 0.8rem;
+  color: rgb(255 255 255 / 78%);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.external-teams {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0.7rem 0;
+}
+
+.external-teams > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.external-teams strong {
+  overflow: hidden;
+  color: #f5f7f4;
+  font-size: 0.82rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.external-teams span {
+  flex: 0 0 auto;
+  color: #c9ff5b;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.external-match-status {
+  color: #c9ff5b;
+  font-size: 0.7rem;
+  line-height: 1.45;
+}
+
+.external-match-facts,
+.external-readonly-note {
+  margin-top: 0.55rem;
+  color: rgb(255 255 255 / 42%);
+  font-size: 0.65rem;
+  line-height: 1.5;
+}
+
+.external-detail-card {
+  margin-top: 1rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+}
+
+.external-detail-header {
+  align-items: flex-start;
+}
+
+.external-detail-header h3 {
+  margin-top: 0.4rem;
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.external-detail-header p:not(.live-kicker) {
+  margin-top: 0.35rem;
+  color: rgb(255 255 255 / 75%);
+  font-size: 0.82rem;
+}
+
+.external-detail-header small {
+  display: block;
+  margin-top: 0.4rem;
+  color: rgb(255 255 255 / 42%);
+  font-size: 0.68rem;
+}
+
+.external-detail-status {
+  max-width: 17rem;
+  border-radius: 0.7rem;
+  background: rgb(201 255 91 / 7%);
+  padding: 0.55rem 0.7rem;
+  color: #c9ff5b;
+  font-size: 0.68rem;
+  text-align: right;
+}
+
+.external-detail-section {
+  margin-top: 1.6rem;
+  border-top: 1px solid rgb(255 255 255 / 8%);
+  padding-top: 1rem;
+}
+
+.external-detail-section > h4,
+.external-squad-team > h4 {
+  margin-bottom: 0.75rem;
+  color: rgb(255 255 255 / 83%);
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.external-detail-section > h4 span {
+  margin-left: 0.45rem;
+  color: rgb(255 255 255 / 35%);
+  font-size: 0.65rem;
+  font-weight: 500;
+  text-transform: none;
+}
+
+.external-innings-list,
+.external-over-list,
+.external-commentary-list {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.external-innings-card,
+.external-squad-team,
+.external-commentary-list li,
+.external-over-list article {
+  border: 1px solid rgb(255 255 255 / 8%);
+  border-radius: 0.8rem;
+  background: rgb(0 0 0 / 12%);
+  padding: 0.85rem;
+}
+
+.external-innings-heading h4 {
+  color: rgb(255 255 255 / 78%);
+  font-size: 0.76rem;
+}
+
+.external-innings-heading p,
+.external-squad-group h5 {
+  margin-top: 0.2rem;
+  color: rgb(255 255 255 / 36%);
+  font-size: 0.63rem;
+}
+
+.external-innings-heading > strong {
+  color: #c9ff5b;
+  font-size: 1.1rem;
+}
+
+.external-scorecard-table-wrap {
+  overflow-x: auto;
+  margin-top: 0.8rem;
+}
+
+.external-scorecard-table {
+  width: 100%;
+  min-width: 350px;
+  border-collapse: collapse;
+  font-size: 0.68rem;
+}
+
+.external-scorecard-table th,
+.external-scorecard-table td {
+  border-bottom: 1px solid rgb(255 255 255 / 6%);
+  padding: 0.48rem 0.35rem;
+  color: rgb(255 255 255 / 70%);
+  text-align: right;
+}
+
+.external-scorecard-table th {
+  color: rgb(255 255 255 / 34%);
+  font-size: 0.58rem;
+}
+
+.external-scorecard-table th:first-child,
+.external-scorecard-table td:first-child {
+  text-align: left;
+}
+
+.external-scorecard-table td:first-child {
+  color: #f5f7f4;
+}
+
+.external-scorecard-table td small {
+  display: block;
+  margin-top: 0.15rem;
+  color: rgb(255 255 255 / 38%);
+  font-size: 0.58rem;
+}
+
+.external-bowling-table {
+  margin-top: 0.35rem;
+}
+
+.external-commentary-list {
+  max-height: 34rem;
+  overflow: auto;
+  padding: 0;
+  list-style: none;
+}
+
+.external-commentary-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.8rem;
+  color: #c9ff5b;
+  font-size: 0.62rem;
+}
+
+.external-commentary-meta time,
+.external-commentary-list li > small,
+.external-over-list small {
+  color: rgb(255 255 255 / 38%);
+}
+
+.external-commentary-list li > p,
+.external-over-list p {
+  margin-top: 0.45rem;
+  color: rgb(255 255 255 / 73%);
+  font-size: 0.75rem;
+  line-height: 1.55;
+}
+
+.external-commentary-list li > small {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 0.62rem;
+}
+
+.external-secondary-button {
+  margin-top: 0.7rem;
+  padding: 0.6rem 0.8rem;
+  cursor: pointer;
+  font-size: 0.7rem;
+}
+
+.external-secondary-button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.external-over-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+
+.external-over-list strong,
+.external-over-list span,
+.external-over-list small {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.65rem;
+}
+
+.external-over-list strong,
+.external-squad-group p {
+  color: #c9ff5b;
+}
+
+.external-squad-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 0.65rem;
+}
+
+.external-squad-group {
+  margin-top: 0.7rem;
+}
+
+.external-squad-group h5 {
+  margin-bottom: 0.35rem;
+  text-transform: capitalize;
+}
+
+.external-squad-group p {
+  padding: 0.32rem 0;
+  font-size: 0.68rem;
+}
+
+.external-squad-group p span,
+.external-empty-inline {
+  color: rgb(255 255 255 / 40%);
+}
+
+.external-readonly-note {
+  margin-top: 0.9rem;
+}
+
+@media (max-width: 620px) {
+  .external-match-center {
+    width: calc(100% - 1.5rem);
+    margin: 1rem auto;
+  }
+
+  .external-center-heading,
+  .external-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .external-provider-badge {
+    align-self: flex-start;
+  }
+
+  .external-tabs button {
+    flex: 1;
+    padding-right: 0.55rem;
+    padding-left: 0.55rem;
+  }
+
+  .external-category select {
+    width: 100%;
+  }
+
+  .external-detail-header {
+    flex-direction: column;
+  }
+
+  .external-detail-status {
+    max-width: none;
+    text-align: left;
+  }
+}

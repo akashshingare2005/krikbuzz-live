@@ -86,7 +86,11 @@ export async function consumeChatRateLimit(
       const state = await ChatRateLimit.findOneAndUpdate(
         { userId: new Types.ObjectId(userId), matchId },
         updatePipeline,
-        { new: true, upsert: true },
+        {
+          returnDocument: 'after',
+          upsert: true,
+          updatePipeline: true,
+        },
       )
       if (!state) throw new Error('Chat rate limit update returned no state')
       return state.lastRequestAccepted

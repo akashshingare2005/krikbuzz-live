@@ -13,6 +13,7 @@ import {
 } from '../services/simulator-store.js'
 import { subscribeToChatEvents } from '../services/chat-events.js'
 import type { ChatMessageView } from '../services/chat.service.js'
+import type { CommentaryView } from '../services/commentary.service.js'
 import { matchIdSchema } from '../schemas/match.schemas.js'
 
 const REPLAY_PAGE_SIZE = 500
@@ -47,6 +48,7 @@ export interface WebSocketHub {
   publishBall(ball: BallRecord): void
   publishLeaderboard(matchId: string, innings: number, over: number): void
   publishChat(message: ChatMessageView): void
+  publishCommentary(commentary: CommentaryView): void
   close(): Promise<void>
 }
 
@@ -347,6 +349,22 @@ export function createWebSocketHub(
     },
     publishChat(message) {
       broadcastChat(message)
+    },
+    publishCommentary(commentary) {
+      const matchSubscriptions = subscriptions.get(commentary.matchId)
+      if (!matchSubscriptions) return
+
+      for (const subscription of matchSubscriptions) {
+        sendJson(subscription, {
+          type: 'commentary',
+          matchId: commentary.matchId,
+          seq: commentary.seq,
+          status: commentary.status,
+          source: commentary.source,
+          commentary: commentary.commentary,
+          timestamp: commentary.updatedAt,
+        })
+      }
     },
     close() {
       clearInterval(heartbeat)

@@ -44,11 +44,19 @@ Vite proxies `/api` requests to `http://localhost:3000`. The client and API reta
 
 The backend starts the persistent `demo` match simulator after connecting to MongoDB. Configure MongoDB before starting the API. MongoDB Atlas supports the multi-document transactions used to persist each ball and advance its sequence atomically.
 
+Set `SIMULATOR_INTERVAL_MS` in `.env` to configure the interval between deliveries. It defaults to `10000` milliseconds and accepts integer values from `1000` to `60000`.
+
+The demo match configuration is stored on the `Match` record. `DEMO_MATCH_FORMAT` accepts `T20`, `ODI`, or `Test`; `DEMO_MATCH_INNINGS_PER_MATCH` accepts 1–4 and defaults to 2 for T20/ODI or 4 for Test. `DEMO_MATCH_OVERS_PER_INNINGS` configures the simulator's per-innings cap and defaults to 20 (T20), 50 (ODI), or 90 (Test). These values initialize a new demo match. Existing valid match settings are preserved; legacy demo records are migrated to a bounded innings configuration, and records already beyond their configured innings count are marked completed without deleting ball history.
+
 Chat moderation uses the backend-only Groq provider. Set `GROQ_API_KEY` in `.env` to enable chat sending; without it, submissions fail closed with HTTP 503. `GROQ_MODEL` and `CHAT_MODERATION_TIMEOUT_MS` can configure the model and request timeout. Never prefix the key with `VITE_` or expose it to client builds.
+
+API.SH Cricbuzz data is optional and read-only. Set `APISH_API_KEY` in the backend `.env` to enable it; the browser never receives this key. `APISH_TIMEOUT_MS` configures the validated provider timeout (default 10 seconds, range 500–60000 ms). Without a key, the external match centre displays a configuration error and the demo match continues to work normally.
 
 ## Authentication
 
-The API persists users in MongoDB. Signup accepts only a name, email and password; every public registration receives the `fan` role. Passwords must be at least 12 characters with uppercase, lowercase and a number, and are hashed with bcryptjs (work factor 12). JWTs are signed with `JWT_SECRET`, expire after one hour, and are sent in the `Authorization: Bearer <token>` header.
+The API persists users in MongoDB. Signup accepts only a name, email and password; every public registration receives the `fan` role. Passwords must be at least 8 characters with uppercase, lowercase and a number, and are hashed with bcryptjs (work factor 12). JWTs are signed with `JWT_SECRET`, expire after one hour, and are sent in the `Authorization: Bearer <token>` header.
+
+Login and signup share one per-IP limit: 10 attempts per 15 minutes in production and tests, and 100 attempts per 15 minutes in local development to avoid blocking normal iterative testing. The development increase is enabled only when `NODE_ENV=development`; production retains the strict 10-attempt limit. A `429` response includes a `Retry-After` header and a message with the remaining wait time.
 
 ```http
 POST /api/auth/signup
@@ -119,11 +127,27 @@ The dashboard is available at `http://localhost:5173/live` and reads the actual 
 | `GET` | `/api/matches/:id/balls?since=<seq>&limit=<n>` | Read persisted balls after an inclusive sequence cursor; default limit 100, max 500. |
 | `WS` | `/ws?matchId=demo&since=<seq>` | Subscribe to persisted ball events and replay missed sequences. |
 
+### API.SH Cricbuzz match centre
+
+The top of `/live` includes a separate API.SH Cricbuzz match centre. Choose Live, Recent, or Upcoming and filter All, International, League, Domestic, or Women. Match cards and details are explicitly labeled as provider data; they are read-only and never enter the demo simulator, predictions, chat, or ball/WebSocket sequence.
+
+Configure `APISH_API_KEY` only in the backend environment. The API adapter sends it as `x-api-key`, validates status/category and match IDs, uses bounded retries for timeouts and transient provider statuses, and caches successful responses in the backend process. A prior response may be returned with `freshness.stale: true` when a refresh fails. `fetchedAt`, `cached`, `stale`, and provider credit metadata are included in responses. The match-list endpoint documents no pagination; commentary and over-summary pages use only the provider's returned `next_cursor`.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/external/matches?status=<live\|recent\|upcoming>&type=<all\|international\|league\|domestic\|women>` | Read and filter API.SH Cricbuzz matches. Both filters default to `live` and `all`. |
+| `GET` | `/api/external/matches/:matchId` | Read match info, scorecard, first commentary page, over summaries and squads; unavailable optional sections are returned as `null`. |
+| `GET` | `/api/external/matches/:matchId/commentary?innings=<1-8>&cursor=<provider-cursor>` | Read or paginate commentary using the API.SH cursor. |
+| `GET` | `/api/external/matches/:matchId/overs?innings=<1-8>&cursor=<provider-cursor>` | Read or paginate over summaries using the API.SH cursor. |
+| `POST` | `/api/external/matches/:matchId/ask` | Authenticated Ask the Match answers sourced only from API.SH match/scorecard facts. Unsupported questions are rejected instead of guessed. |
+
+API.SH provider data is not used as a fallback for the demo match. The existing `/api/matches` contract, demo simulator, scoreboard persistence, and WebSocket replay remain unchanged.
+
 Ball history is sorted by ascending `seq`. Paginate using the last returned sequence as the next `since` value; do not increment the cursor before successfully processing an event.
 
 Each WebSocket event is JSON with `type: "ball"` and a monotonically increasing `seq`, along with the persisted delivery fields. The server sends a `ready` message after replay. The browser reconnects using its last processed sequence and de-duplicates replay/live overlap.
 
-The simulator is leased through the MongoDB match record so only one app instance produces demo deliveries at a time. The lease is renewed while running and released on orderly shutdown; an expired lease can be claimed after a process crash. Each delivery, match sequence increment, and innings score increment are committed in one MongoDB transaction before it is broadcast. Delivery ticks run every three seconds after the initial persisted delivery.
+The simulator is leased through the MongoDB match record so only one app instance produces demo deliveries at a time. The lease is renewed while running and released on orderly shutdown; an expired lease can be claimed after a process crash. Each delivery, match sequence increment, innings score increment and unique commentary job are committed in one MongoDB transaction before the ball is broadcast. The job includes a randomly selected, event-checked template fallback; it is broadcast immediately as “Live commentary.” An initial delivery is persisted on startup; subsequent ticks use `SIMULATOR_INTERVAL_MS` (default 10000 ms). AI commentary is generated by a separate bounded worker and cannot delay delivery or WebSocket broadcasts.
 
 Scores use integer legal-ball counts. Wides and no-balls are illegal; byes and leg-byes are legal unless paired with an illegal extra. Overs display as `legalBalls / 6` and `legalBalls % 6` (for example 17 legal balls is `2.5` overs). Run rate is `runs * 6 / legalBalls`.
 
@@ -220,6 +244,30 @@ The existing `/ws?matchId=demo&since=<seq>` connection also emits approved chat 
 
 The event includes no email, role, token or moderation prompt. Chat broadcasts are match-scoped and deduplicated by message ID per connection. Since chat events are not part of ball-sequence replay, the authenticated history endpoint fills gaps after reconnect; the dashboard also de-duplicates history, send-response and WebSocket overlap by message ID.
 
+## AI commentary and Ask the Match
+
+AI features use the backend-only provider interface in `ai-provider.ts`; feature services do not depend directly on Groq. The configured Groq adapter keeps its API key server-side. `GROQ_MODEL` defaults to `openai/gpt-oss-20b`; `GROQ_TIMEOUT_MS` bounds each provider attempt (default `20000`, range 500–60000 ms). The shared per-process scheduler allows at most two active requests, limits commentary to one active request and six starts per minute, and reserves two of the eight total per-minute starts for interactive Ask/moderation work. It bounds pending queues, distinguishes queue expiry from provider timeout, and pauses commentary job claims under queue or rate pressure without dropping persisted jobs. 429 responses honor `Retry-After`/rate-reset headers; short transient errors use bounded exponential backoff with jitter. Invalid HTTP 400 requests are not retried. Sanitized diagnostics include provider status/code, safe provider error identifiers, timeout duration and queue/rate counts; they never include provider messages, response bodies, prompts or credentials.
+
+Every newly persisted delivery creates a `BallCommentary` job with a randomly selected deterministic template fallback in the same MongoDB transaction as its Ball record, tagged as normal, over-completion, boundary or wicket priority. Templates cover dot, one through four, six, wicket, wide, no-ball, bye and leg-bye events without inventing shots or player actions. The fallback is sent immediately after the ball event and remains visible if AI generation fails. The separate worker claims up to `AI_COMMENTARY_BATCH_SIZE` adjacent jobs (default 3) using database leases and waits up to `AI_COMMENTARY_BATCH_WINDOW_MS` (default 11000 ms) to form a small batch. Wickets, boundaries and over-completing balls flush batches sooner. One structured provider request returns a separate line for every stored sequence; the service validates each line against that exact ball, persists valid AI results per job and emits them in ascending sequence order to replace the fallback. A unique `{ matchId, seq }` index and atomic leases prevent duplicate jobs or concurrent claims. On startup, the worker backfills missing jobs and missing fallback text for existing balls and retries eligible failures after a process restart. Invalid 400 requests become explicitly failed jobs instead of consuming repeated attempts; transient failures use bounded persistent retries. AI work remains asynchronous and never blocks scoring, ball persistence or ball WebSocket delivery. Commentary events include `source: "live"` or `"ai"`:
+
+```json
+{
+  "type": "commentary",
+  "matchId": "demo",
+  "seq": 42,
+  "status": "generated",
+  "source": "ai",
+  "commentary": "A crisp boundary races to the rope!",
+  "timestamp": "2026-12-23T00:00:00.000Z"
+}
+```
+
+`GET /api/matches/:id/commentary?since=<seq>&limit=<n>` returns commentary for persisted balls in ascending sequence order. It returns AI text when available and otherwise the stored or event-derived fallback, including for historical balls being backfilled. The dashboard merges these records with commentary WebSocket events and requests them again after reconnect, since commentary is intentionally not part of the ball replay cursor. The UI labels fallbacks “Live commentary” and generated replacements “AI”; it does not display an indefinite generation placeholder.
+
+Authenticated Ask requests use `POST /api/matches/:id/ask` with `{ "question": "What is the current score?" }` and return `{ "answer": "..." }`. The service aggregates persisted balls to calculate runs, wickets, legal overs, run rate, fours, sixes, extras and over totals, labeling current and previous innings explicitly. Direct score, wicket, run-rate, boundary and over-total questions return deterministic MongoDB-backed facts without requiring Groq. For natural-language match summaries, the provider can select only backend-generated fact IDs; wording and numeric values are composed by the server from those facts. Unsupported topics receive an explicit scope response. If the stored schema cannot answer (for example, top scorer attribution because balls do not identify individual batters), the response says so rather than guessing. Provider failure on a summary returns 503; deterministic scoreboard answers remain available.
+
+The Ask panel requires a signed-in user and displays successful question/answer exchanges for the current page session. Suggested questions are shortcuts to the same authenticated API. The browser does not call Groq directly and the existing bearer-token authentication behavior is unchanged.
+
 ## Validation and tests
 
 Backend tests use mocked model persistence and a test-only JWT secret; they do not connect to MongoDB.
@@ -239,5 +287,7 @@ npm run test:ws-load
 ```
 
 It compares each client's ordered event sequence against persisted ball history and reports p95 and maximum delivery latency. Optional `LOAD_TEST_API_URL`, `LOAD_TEST_WS_URL` and `LOAD_TEST_DURATION_MS` variables configure the test targets and duration.
+
+AI unit and API tests mock Groq and model persistence; they verify commentary validation, asynchronous job retries/failure, database-derived Ask facts, prompt-injection resistance and no fabricated provider fallback. To verify live Groq behavior, configure a valid backend key and call the Ask endpoint or run the application; tests intentionally do not make real provider requests.
 
 The health endpoint remains `GET /api/health` and returns exactly `{"status":"ok"}`. See [ARCHITECTURE.md](./ARCHITECTURE.md) for the module layout and request flow.

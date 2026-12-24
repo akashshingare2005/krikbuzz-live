@@ -9,6 +9,7 @@ import {
 } from '../models/prediction.model.js'
 import { User } from '../models/user.model.js'
 import { HttpError } from '../middleware/error-handler.js'
+import { withMongoTransaction } from '../middleware/mongo-diagnostics.js'
 
 export interface PredictionView {
   id: string
@@ -101,7 +102,7 @@ export async function createPrediction(
   let created: (PredictionRecord & { _id?: unknown }) | undefined
 
   try {
-    await session.withTransaction(async () => {
+    await withMongoTransaction(session, async () => {
       created = undefined
       const match = await Match.findById(input.matchId).session(session)
       if (!match) throw new HttpError(404, 'Match not found')

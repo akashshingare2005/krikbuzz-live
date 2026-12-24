@@ -5,3 +5,9 @@ coverage/
 .env.*
 !.env.example
 *.tsbuildinfo
+
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example

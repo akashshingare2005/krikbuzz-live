@@ -6,10 +6,11 @@ import {
   persistNextDelivery,
   releaseSimulatorLease,
   renewSimulatorLease,
+  startNextDemoMatchCycle,
 } from '../services/simulator-store.js'
 import type { PersistedDelivery } from '../services/simulator-store.js'
 
-const DELIVERY_INTERVAL_MS = 3_000
+const DELIVERY_INTERVAL_MS = Math.min(env.simulatorIntervalMs, 3_000)
 const LEASE_INTERVAL_MS = 5_000
 const LEASE_DURATION_MS = 15_000
 
@@ -19,6 +20,7 @@ export interface SimulatorStore {
   renew(owner: string, durationMs: number): Promise<boolean>
   release(owner: string): Promise<void>
   persist(owner: string, random: () => number): Promise<PersistedDelivery | null>
+  startNextCycle?(owner: string, durationMs: number): Promise<boolean>
 }
 
 export interface SimulatorOptions {
@@ -36,6 +38,7 @@ const defaultStore: SimulatorStore = {
   renew: renewSimulatorLease,
   release: releaseSimulatorLease,
   persist: persistNextDelivery,
+  startNextCycle: startNextDemoMatchCycle,
 }
 
 export class LiveSimulator {
@@ -87,7 +90,11 @@ export class LiveSimulator {
   }
 
   async stop(): Promise<void> {
-    if (this.stopped) return
+    if (this.stopped) {
+      await this.leaseRefreshPromise
+      await this.deliveryPromise
+      return
+    }
     this.stopped = true
     this.started = false
     this.clearTimers()
@@ -131,7 +138,19 @@ export class LiveSimulator {
         active = await this.store.claim(this.owner, this.leaseDurationMs)
       }
 
+      if (!active && !this.stopped && this.store.startNextCycle) {
+        active = await this.store.startNextCycle(
+          this.owner,
+          this.leaseDurationMs,
+        )
+      }
+
       this.ownsLease = active
+      if (this.stopped) {
+        this.ownsLease = false
+        if (active) await this.store.release(this.owner)
+        return
+      }
       if (active) this.startDeliveryTimer()
     } catch (error) {
       this.ownsLease = false
@@ -166,8 +185,33 @@ export class LiveSimulator {
   private async performDelivery(): Promise<void> {
     try {
       const ball = await this.store.persist(this.owner, this.random)
-      if (ball && this.ownsLease && !this.stopped) {
-        this.publish(ball)
+      if (!ball) {
+        if (this.store.startNextCycle) {
+          this.ownsLease = false
+          const started = await this.store.startNextCycle(
+            this.owner,
+            this.leaseDurationMs,
+          )
+          if (started && !this.stopped) this.ownsLease = true
+        }
+        return
+      }
+      try {
+        if (
+          (this.ownsLease && !this.stopped) ||
+          ball.matchCompleted
+        ) {
+          this.publish(ball)
+        }
+      } finally {
+        if (ball.matchCompleted && this.store.startNextCycle) {
+          this.ownsLease = false
+          const started = await this.store.startNextCycle(
+            this.owner,
+            this.leaseDurationMs,
+          )
+          if (started && !this.stopped) this.ownsLease = true
+        }
       }
     } catch (error) {
       console.error(

@@ -7,6 +7,7 @@ import { app } from '../app.js'
 import { authenticate } from '../middleware/authenticate.js'
 import { authorizeRoles } from '../middleware/authorize-roles.js'
 import { User, type UserRecord, type UserRole } from '../models/user.model.js'
+import { signupSchema } from '../schemas/auth.schemas.js'
 
 vi.mock('../models/user.model.js', () => ({
   User: {
@@ -101,6 +102,19 @@ describe('authentication API', () => {
     expect(vi.mocked(User.create).mock.calls[0]?.[0].passwordHash).not.toBe(PASSWORD)
   })
 
+  it('accepts an 8-character password with uppercase, lowercase, and a number', async () => {
+    vi.mocked(User.create).mockResolvedValue(makeUser() as never)
+
+    const response = await request(app).post('/api/auth/signup').send({
+      name: 'Akash',
+      email: 'akash@example.com',
+      password: 'Abcdef1x',
+    })
+
+    expect(response.status).toBe(201)
+    expect(User.create).toHaveBeenCalledOnce()
+  })
+
   it('rejects duplicate email addresses', async () => {
     vi.mocked(User.create).mockRejectedValue({ code: 11000 })
 
@@ -129,11 +143,26 @@ describe('authentication API', () => {
     const response = await request(app).post('/api/auth/signup').send({
       name: 'Akash',
       email: 'akash@example.com',
-      password: 'weak',
+      password: 'Abcde1x',
     })
 
     expect(response.status).toBe(400)
     expect(User.create).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['fewer than 8 characters', 'Abcde1x'],
+    ['no uppercase letter', 'abcdefg1'],
+    ['no lowercase letter', 'ABCDEFG1'],
+    ['no number', 'Abcdefgh'],
+  ])('rejects a signup password with %s', (_reason, password) => {
+    const result = signupSchema.safeParse({
+      name: 'Akash',
+      email: 'akash@example.com',
+      password,
+    })
+
+    expect(result.success).toBe(false)
   })
 
   it('rejects a public attempt to assign the admin role', async () => {
