@@ -90,6 +90,7 @@ export interface ExternalMatch {
   match_type?: string | null
   start_time?: string | null
   state?: string | null
+  state_title?: string | null
   status?: string | null
   team1?: ExternalTeam
   team2?: ExternalTeam

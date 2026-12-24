@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AskMatchPanel } from './AskMatchPanel'
+import { belongsInExternalMatchTab } from './external-match-classification'
 import {
   fetchExternalCommentary,
   fetchExternalMatchDetails,
@@ -373,7 +374,9 @@ export function ExternalMatchesPanel() {
     void fetchExternalMatches(status, type)
       .then((result) => {
         if (!active) return
-        setMatches(result.matches)
+        setMatches(result.matches.filter((match) =>
+          belongsInExternalMatchTab(match, status),
+        ))
         setFreshness(result.freshness)
       })
       .catch((error: unknown) => {
